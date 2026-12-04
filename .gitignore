@@ -1,0 +1,10 @@
+node_modules/
+frontend/dist/
+backend/target/
+backend/config/secret.properties
+# Interface construite (regénérée par Construire.bat)
+backend/src/main/resources/static/
+# Document de travail personnel
+*.docx
+.vscode/
+.idea/
