@@ -13,7 +13,7 @@ type Ligne = {
 }
 
 /** Liste des saisies d'un jour, avec « Corriger » et « Supprimer ». */
-export default function Lignes({ jour, date }: { jour: Jour; date: string }) {
+export default function Lignes({ jour, date, modifiable }: { jour: Jour; date: string; modifiable: boolean }) {
   const app = useApp()
   const [edition, setEdition] = useState<Ligne | null>(null)
   const [montant, setMontant] = useState('')
@@ -31,8 +31,8 @@ export default function Lignes({ jour, date }: { jour: Jour; date: string }) {
       return {
         cle: 'v' + v.id, type: 'vente' as const, id: v.id, heure: v.heure,
         icone: credit ? <BookUser size={24} /> : payeAujourdhui ? <HandCoins size={24} /> : v.platId ? <Icone nom={v.icone} size={24} /> : <Banknote size={24} />,
-        titre: v.plat ?? 'Vente',
-        detail: detail(v.heure, credit ? `À crédit — ${v.client}` : payeAujourdhui ? `Crédit payé par ${v.client}` : null, v.note),
+        titre: v.plat ?? (v.totalJour ? 'Ventes du jour' : 'Vente'),
+        detail: detail(v.heure, credit ? `À crédit — ${v.client}` : payeAujourdhui ? `Crédit payé par ${v.client}` : null, v.totalJour ? null : v.note),
         montant: v.montant, couleur: credit ? 'orange' as const : 'vert' as const, signe: credit ? '' : '+',
       }
     }),
@@ -88,12 +88,12 @@ export default function Lignes({ jour, date }: { jour: Jour; date: string }) {
               {l.detail && <span className="ligne-detail">{l.detail}</span>}
             </div>
             <span className={`ligne-montant t-${l.couleur === 'sombre' ? 'doux' : l.couleur}`}>{l.signe} {fcfa(l.montant)}</span>
-            <div className="ligne-actions">
+            {modifiable && <div className="ligne-actions">
               {(l.type === 'vente' || l.type === 'depense') && (
                 <button className="btn btn-contour btn-s" onClick={() => ouvrir(l)}><Pencil size={18} />Corriger</button>
               )}
               <button className="btn btn-contour btn-s" onClick={() => supprimer(l)}><Trash2 size={18} />Supprimer</button>
-            </div>
+            </div>}
           </li>
         ))}
       </ul>

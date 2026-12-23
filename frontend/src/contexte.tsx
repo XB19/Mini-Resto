@@ -2,13 +2,13 @@ import { createContext, useContext } from 'react'
 import type { Etat } from './api'
 
 export type Ecran = 'accueil' | 'journee' | 'enveloppes' | 'bilans' | 'credits' | 'maison' | 'superviseur'
-/** Étapes du bilan du soir. */
-export type Etape = 1 | 2 | 3
+/** Étapes du bilan du soir : ventes, achats, boîte, résultat. */
+export type Etape = 1 | 2 | 3 | 4
 
 export type App = {
   etat: Etat | null
-  aller: (e: Ecran, etape?: Etape) => void
-  etape: Etape
+  /** Change d'écran ; pour « journee », on peut choisir l'étape et un jour passé. */
+  aller: (e: Ecran, etape?: Etape, date?: string) => void
   /** Message vert « C'est enregistré ✔ » (avec bouton Annuler si fourni). */
   enregistre: (message?: string, annuler?: () => Promise<void>) => void
   erreur: (e: unknown) => void

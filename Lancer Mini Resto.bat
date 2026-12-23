@@ -1,7 +1,7 @@
 @echo off
 rem Ouvre le logiciel du mini resto (aucune connexion internet necessaire).
 cd /d "%~dp0backend"
-set URL=http://localhost:8080
+set URL=http://127.0.0.1:8080
 
 call :verifier
 if %errorlevel%==0 goto ouvrir

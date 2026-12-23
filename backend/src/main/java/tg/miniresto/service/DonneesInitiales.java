@@ -6,22 +6,18 @@ import org.springframework.transaction.annotation.Transactional;
 import tg.miniresto.model.Categorie;
 import tg.miniresto.model.ChargeFixe;
 import tg.miniresto.repo.ChargeFixeRepo;
-import tg.miniresto.model.Plat;
 import tg.miniresto.repo.CategorieRepo;
-import tg.miniresto.repo.PlatRepo;
 
-/** Au premier lancement : réglages, catégories et plats par défaut. */
+/** Au premier lancement : réglages, achats et charges par défaut. */
 @Component
 public class DonneesInitiales implements CommandLineRunner {
     private final ParamService params;
     private final CategorieRepo categories;
-    private final PlatRepo plats;
     private final ChargeFixeRepo charges;
 
-    public DonneesInitiales(ParamService params, CategorieRepo categories, PlatRepo plats, ChargeFixeRepo charges) {
+    public DonneesInitiales(ParamService params, CategorieRepo categories, ChargeFixeRepo charges) {
         this.params = params;
         this.categories = categories;
-        this.plats = plats;
         this.charges = charges;
     }
 
@@ -46,8 +42,8 @@ public class DonneesInitiales implements CommandLineRunner {
             String[][] defaut = {
                     {"Riz", "riz", "ingredient"}, {"Haricots", "haricot", "ingredient"},
                     {"Spaghetti", "soupe", "ingredient"}, {"Œufs", "oeuf", "ingredient"},
-                    {"Saucisses", "viande", "ingredient"}, {"Poisson", "poisson", "ingredient"},
-                    {"Huile", "goutte", "ingredient"}, {"Tomates", "legume", "ingredient"},
+                    {"Saucisses", "saucisse", "ingredient"}, {"Poisson", "poisson", "ingredient"},
+                    {"Boissons", "boisson", "ingredient"}, {"Huile", "goutte", "ingredient"}, {"Tomates", "legume", "ingredient"},
                     {"Oignons", "oignon", "ingredient"}, {"Piment", "piment", "ingredient"},
                     {"Salade (herbes)", "salade", "ingredient"}, {"Épices et cubes", "condiment", "ingredient"},
                     {"Gari", "bol", "ingredient"},
@@ -69,18 +65,30 @@ public class DonneesInitiales implements CommandLineRunner {
             charge("Loyer", 35_000, 5, "maison", "mois");
             charge("Salaire employé 1", 35_000, 31, "personne", "mois");
             charge("Salaire employé 2", 35_000, 31, "personne", "mois");
-            charge("Épargne forcée", 5_000, 31, "tirelire", "jour");
+            charge("Mon épargne", 5_000, 31, "tirelire", "jour");
         }
-        if (plats.count() == 0) {
-            Object[][] defaut = {{"Ayimolou", 500L, "riz"}, {"Ayimolou + œuf", 700L, "oeuf"}, {"Ayimolou complet", 1000L, "marmite"}, {"Boisson", 300L, "boisson"}};
-            for (int i = 0; i < defaut.length; i++) {
-                Plat p = new Plat();
-                p.nom = (String) defaut[i][0];
-                p.prix = (Long) defaut[i][1];
-                p.icone = (String) defaut[i][2];
-                p.ordre = i;
-                plats.save(p);
-            }
+        mettreAJourListes();
+    }
+
+    /** Ajouts faits une seule fois dans une base créée avec une ancienne version. */
+    private void mettreAJourListes() {
+        if (params.getLong(ParamService.VERSION_LISTES) >= 2) return;
+        boolean boissons = categories.findAllByOrderByOrdreAscIdAsc().stream().anyMatch(c -> c.nom.toLowerCase().startsWith("boisson"));
+        if (!boissons) {
+            Categorie c = new Categorie();
+            c.nom = "Boissons";
+            c.icone = "boisson";
+            c.groupe = "ingredient";
+            c.couleur = "#dc2626";
+            c.ordre = 6;
+            categories.save(c);
         }
+        for (Categorie c : categories.findAllByOrderByOrdreAscIdAsc()) {
+            if (c.nom.equals("Saucisses") && "viande".equals(c.icone)) { c.icone = "saucisse"; categories.save(c); }
+        }
+        for (ChargeFixe c : charges.findAllByOrderByIdAsc()) {
+            if (c.nom.equals("Épargne forcée")) { c.nom = "Mon épargne"; charges.save(c); }
+        }
+        params.set(ParamService.VERSION_LISTES, "2");
     }
 }

@@ -19,17 +19,19 @@ import java.util.*;
 @RequestMapping("/api/sup")
 public class SuperviseurController {
     private final ParamService params;
-    private final PlatRepo plats;
+    private final EnveloppeService enveloppes;
+    private final MiseDeCoteRepo mises;
     private final CategorieRepo categories;
     private final ChargeFixeRepo charges;
     private final JournalRepo journal;
     private final JournalService traces;
     private final SauvegardeService sauvegardes;
 
-    public SuperviseurController(ParamService params, PlatRepo plats, CategorieRepo categories, ChargeFixeRepo charges,
+    public SuperviseurController(ParamService params, EnveloppeService enveloppes, MiseDeCoteRepo mises, CategorieRepo categories, ChargeFixeRepo charges,
                                  JournalRepo journal, JournalService traces, SauvegardeService sauvegardes) {
         this.params = params;
-        this.plats = plats;
+        this.enveloppes = enveloppes;
+        this.mises = mises;
         this.categories = categories;
         this.charges = charges;
         this.journal = journal;
@@ -72,7 +74,6 @@ public class SuperviseurController {
             if (!q.containsKey(k) || q.get(k) == null) continue;
             String v = q.get(k).trim();
             switch (k) {
-                case ParamService.MODE_VENTE -> { if (!v.equals("simple") && !v.equals("detaille")) throw Erreur.invalide("Mode de vente inconnu."); }
                 case ParamService.FOND_DEPART, ParamService.PLAFOND -> { if (!v.matches("\\d{1,12}")) throw Erreur.invalide("Montant invalide."); }
                 case ParamService.JOURS_OUVERTURE -> { if (!v.matches("[1-7](,[1-7])*")) throw Erreur.invalide("Choisissez au moins un jour d'ouverture."); }
                 case ParamService.NOM_RESTO -> { if (v.isEmpty()) throw Erreur.invalide("Le nom du resto est vide."); }
@@ -81,35 +82,8 @@ public class SuperviseurController {
             params.set(k, v);
         }
         traces.tracer("correction", "parametre", null, avant, "superviseur");
+        enveloppes.recalculer(Temps.aujourdhui());
         return params.publics();
-    }
-
-    // ---------- Plats ----------
-
-    @GetMapping("/plats")
-    public List<Plat> plats(@RequestHeader("X-PIN") String pin) {
-        params.exigerPin(pin);
-        return plats.findAllByOrderByOrdreAscIdAsc();
-    }
-
-    @PostMapping("/plats")
-    @Transactional
-    public Plat enregistrerPlat(@RequestHeader("X-PIN") String pin, @RequestBody Plat q) {
-        params.exigerPin(pin);
-        if (q.nom == null || q.nom.isBlank()) throw Erreur.invalide("Écrivez le nom du plat.");
-        Erreur.verifierMontant(q.prix);
-        Plat p = q.id == null ? new Plat() : plats.findById(q.id).orElseThrow(Erreur::introuvable);
-        if (q.id != null) traces.tracer("correction", "plat", p.id, copiePlat(p), "superviseur");
-        p.nom = q.nom.trim();
-        p.prix = q.prix;
-        p.icone = q.icone == null || q.icone.isBlank() ? "couverts" : q.icone;
-        p.actif = q.actif;
-        p.ordre = q.ordre;
-        return plats.save(p);
-    }
-
-    private static Map<String, Object> copiePlat(Plat p) {
-        return Map.of("nom", p.nom, "prix", p.prix, "actif", p.actif);
     }
 
     // ---------- Catégories ----------
@@ -153,6 +127,9 @@ public class SuperviseurController {
         boolean parJour = "jour".equals(q.frequence);
         if (!parJour && (q.jourEcheance < 1 || q.jourEcheance > 31)) throw Erreur.invalide("Le jour d'échéance doit être entre 1 et 31.");
         ChargeFixe c = q.id == null ? new ChargeFixe() : charges.findById(q.id).orElseThrow(Erreur::introuvable);
+        if (q.id != null && c.parJour() != parJour && mises.totalCharge(c.id) > 0) {
+            throw Erreur.invalide("Cette charge a déjà de l'argent mis de côté. Désactivez-la, puis ajoutez-en une nouvelle.");
+        }
         if (q.id != null) {
             traces.tracer("correction", "charge_fixe", c.id,
                     Map.of("nom", c.nom, "montantMensuel", c.montantMensuel, "jourEcheance", c.jourEcheance, "actif", c.actif), "superviseur");
@@ -167,7 +144,9 @@ public class SuperviseurController {
         else if (q.dateDebut != null) c.dateDebut = q.dateDebut;
         if (q.premiereEcheance != null) c.premiereEcheance = q.premiereEcheance;
         else if (c.premiereEcheance == null) c.premiereEcheance = EnveloppeService.premiereEcheanceProposee(c, c.dateDebut);
-        return charges.save(c);
+        c = charges.save(c);
+        enveloppes.recalculer(Temps.aujourdhui()); // la part d'aujourd'hui suit tout de suite le nouveau montant
+        return c;
     }
 
     // ---------- Journal ----------

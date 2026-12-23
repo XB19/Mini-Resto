@@ -11,10 +11,11 @@ export function RapportJour({ b, nomResto, enveloppes }: { b: BilanJour; nomRest
           <tr><td>Ventes encaissées</td><td className="r-vert">{fcfa(b.ventes)}</td></tr>
           <tr><td>Dépenses du jour</td><td className="r-rouge">− {fcfa(b.depenses)}</td></tr>
           <tr><td>Mis de côté ({b.detailMises.map(m => `${m.charge} ${fcfa(m.montant)}`).join(' + ') || 'rien'})</td><td className="r-bleu">− {fcfa(b.misDeCote)}</td></tr>
-          <tr className="r-total"><td>Argent gagné aujourd'hui</td><td>{fcfa(b.gagne)}</td></tr>
+          {b.complement !== 0 && <tr><td>Différence sur les charges payées</td><td className="r-bleu">{fcfa(-b.complement)}</td></tr>}
+          <tr className="r-total"><td>Argent gagné ce jour</td><td>{fcfa(b.gagne)}</td></tr>
         </tbody>
       </table>
-      <p className="r-phrase">{b.gagne >= 0 ? `Aujourd'hui, le resto a gagné ${fcfa(b.gagne)}.` : `Aujourd'hui, le resto a perdu ${fcfa(-b.gagne)}.`}</p>
+      <p className="r-phrase">{b.gagne >= 0 ? `Ce jour-là, le resto a gagné ${fcfa(b.gagne)}.` : `Ce jour-là, le resto a perdu ${fcfa(-b.gagne)}.`}</p>
       <ParCategorie lignes={b.depensesParCategorie} />
       <h3>Autres mouvements</h3>
       <table className="r-table">
@@ -42,7 +43,7 @@ export function RapportPeriode({ p, nomResto }: { p: BilanPeriode; nomResto: str
         <tbody>
           <tr><td>Ventes encaissées</td><td className="r-vert">{fcfa(p.ventes)}</td></tr>
           <tr><td>Dépenses</td><td className="r-rouge">− {fcfa(p.depenses)}</td></tr>
-          <tr><td>{mois ? 'Charges fixes dues pour le mois' : 'Mis de côté pour les charges fixes'}</td><td className="r-bleu">− {fcfa(p.chargesFixes)}</td></tr>
+          <tr><td>Mis de côté et payé pour les charges</td><td className="r-bleu">− {fcfa(p.chargesFixes)}</td></tr>
           <tr className="r-total"><td>Bénéfice {mois ? 'du mois' : 'de la période'}</td><td>{fcfa(p.benefice)}</td></tr>
         </tbody>
       </table>
@@ -58,10 +59,10 @@ export function RapportPeriode({ p, nomResto }: { p: BilanPeriode; nomResto: str
         <>
           <h3>Charges fixes du mois</h3>
           <table className="r-table r-petit">
-            <thead><tr><th>Charge</th><th>Échéance</th><th>Prévu</th><th>Payé</th><th>Réuni</th></tr></thead>
+            <thead><tr><th>Charge</th><th>À payer le</th><th>Prévu</th><th>Payé</th><th>Réuni</th></tr></thead>
             <tbody>
               {p.charges.lignes.map(l => (
-                <tr key={l.charge}><td>{l.charge}</td><td>{dateCourte(l.echeance)}</td><td>{fcfa(l.prevu)}</td>
+                <tr key={l.charge + l.echeance}><td>{l.charge}</td><td>{dateCourte(l.echeance)}</td><td>{fcfa(l.prevu)}</td>
                   <td>{l.paye == null ? 'pas encore' : fcfa(l.paye)}</td><td>{fcfa(l.reuni)}</td></tr>
               ))}
             </tbody>
@@ -117,6 +118,7 @@ function CaisseR({ c }: { c: BilanJour['caisse'] }) {
       <h3>Caisse attendue</h3>
       <table className="r-table r-petit"><tbody>
         <tr><td>Argent qui doit être dans la boîte du resto</td><td><b>{fcfa(c.attendue)}</b></td></tr>
+        {c.compte != null && <tr><td>Argent compté le soir</td><td><b>{fcfa(c.compte)}</b></td></tr>}
         <tr><td>dont argent des enveloppes (à ne pas utiliser)</td><td>{fcfa(c.dansEnveloppes)}</td></tr>
         <tr><td>Argent utilisable</td><td>{fcfa(c.utilisable)}</td></tr>
       </tbody></table>
@@ -130,10 +132,10 @@ function EtatEnveloppes({ enveloppes }: { enveloppes: Enveloppe[] }) {
     <>
       <h3>État des enveloppes</h3>
       <table className="r-table r-petit">
-        <thead><tr><th>Charge</th><th>Échéance</th><th>Réuni</th><th>Objectif</th><th>Manque</th></tr></thead>
+        <thead><tr><th>Charge</th><th>À payer le</th><th>Réuni</th><th>Objectif</th><th>Manque</th></tr></thead>
         <tbody>
           {enveloppes.map(e => (
-            <tr key={e.chargeId}><td>{e.nom}</td><td>{dateCourte(e.echeance)}</td><td>{fcfa(e.reuni)}</td><td>{fcfa(e.objectif)}</td><td>{fcfa(e.manque)}</td></tr>
+            <tr key={e.chargeId + e.echeance}><td>{e.nom}</td><td>{dateCourte(e.echeance)}</td><td>{fcfa(e.reuni)}</td><td>{fcfa(e.objectif)}</td><td>{fcfa(e.manque)}</td></tr>
           ))}
         </tbody>
       </table>

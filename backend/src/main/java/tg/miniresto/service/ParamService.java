@@ -14,20 +14,22 @@ import java.util.*;
 public class ParamService {
     public static final String NOM_RESTO = "nom_resto";
     public static final String PIN = "pin";
-    public static final String MODE_VENTE = "mode_vente";          // simple | detaille
     public static final String JOURS_OUVERTURE = "jours_ouverture"; // ex. 1,2,3,4,5,6 (1 = lundi)
     public static final String FOND_DEPART = "fond_depart";
     public static final String PLAFOND = "plafond";
+    /** Mises à jour des listes déjà appliquées à cette base. */
+    public static final String VERSION_LISTES = "version_listes";
+    /** La gérante peut noter ou corriger aujourd'hui et les 2 jours d'avant ; au-delà, c'est le superviseur. */
+    public static final int JOURS_LIBRES = 2;
     public static final String DERNIERE_SAUVEGARDE_CLE = "derniere_sauvegarde_cle";
     public static final String DERNIERE_SAUVEGARDE_AUTO = "derniere_sauvegarde_auto";
 
     /** Réglages modifiables depuis l'espace superviseur (le PIN a son propre écran). */
-    public static final List<String> MODIFIABLES = List.of(NOM_RESTO, MODE_VENTE, JOURS_OUVERTURE, FOND_DEPART, PLAFOND);
+    public static final List<String> MODIFIABLES = List.of(NOM_RESTO, JOURS_OUVERTURE, FOND_DEPART, PLAFOND);
 
     private static final Map<String, String> DEFAUTS = Map.of(
             NOM_RESTO, "Mon mini resto",
             PIN, "1234",
-            MODE_VENTE, "simple",
             JOURS_OUVERTURE, "1,2,3,4,5,6",
             FOND_DEPART, "0",
             PLAFOND, "500000");
@@ -56,6 +58,12 @@ public class ParamService {
 
     public void exigerPin(String pin) {
         if (!pinValide(pin)) throw Erreur.interdit("Code PIN incorrect. Cette action est réservée au superviseur.");
+    }
+
+    /** Jour que la gérante peut noter ou corriger sans code PIN. */
+    public boolean jourLibre(LocalDate d) {
+        LocalDate auj = Temps.aujourdhui();
+        return d != null && !d.isAfter(auj) && !d.isBefore(auj.minusDays(JOURS_LIBRES));
     }
 
     public Set<DayOfWeek> joursOuverture() {

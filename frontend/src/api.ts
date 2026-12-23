@@ -3,7 +3,7 @@
 export type Vente = {
   id: number; date: string; heure: string; montant: number; platId: number | null; plat: string | null;
   icone: string | null; note: string | null; statut: 'PAYEE' | 'CREDIT'; dateEncaissement: string | null;
-  clientId: number | null; client: string | null;
+  clientId: number | null; client: string | null; totalJour: boolean;
 }
 export type Depense = {
   id: number; date: string; heure: string; montant: number; categorieId: number | null; categorie: string;
@@ -11,7 +11,6 @@ export type Depense = {
 }
 export type Retrait = { id: number; date: string; heure: string; montant: number; note: string | null }
 export type Paiement = { id: number; date: string; montant: number; mois: string; echeance: string; charge: string; icone: string }
-export type Plat = { id: number; nom: string; prix: number; icone: string; actif: boolean; ordre: number }
 export type Categorie = { id: number; nom: string; icone: string; couleur: string; actif: boolean; ordre: number; groupe: 'ingredient' | 'frais' }
 export type ChargeFixe = {
   id: number; nom: string; montantMensuel: number; jourEcheance: number; icone: string; actif: boolean;
@@ -19,12 +18,13 @@ export type ChargeFixe = {
 }
 export type Client = { id: number; nom: string; telephone: string | null }
 export type Caisse = {
-  fondDepart: number; ventes: number; depenses: number; chargesPayees: number; retraits: number;
-  attendue: number; dansEnveloppes: number; utilisable: number
+  /** Argent attendu d'après ce qui est noté ; réel = attendu + écart du comptage. */
+  attendue: number; reelle: number; dansEnveloppes: number; utilisable: number; compte: number | null; ecart: number | null
 }
 export type ParCategorie = { categorie: string; icone: string; montant: number }
 export type BilanJour = {
   date: string; ouvert: boolean; ventes: number; depenses: number; misDeCote: number; gagne: number; seuil: number;
+  complement: number; partPrevue: number; manqueCharges: number; detailPrevu: { charge: string; montant: number }[];
   detailMises: { charge: string; montant: number }[]; ventesACredit: number; retraits: number; chargesPayees: number;
   depensesParCategorie: ParCategorie[]; caisse: Caisse
 }
@@ -36,14 +36,14 @@ export type Enveloppe = {
 }
 export type Journee = {
   date: string; totalVentes: number | null; depenses: { categorieId: number; montant: number; note: string | null }[];
-  bilan: BilanJour; dernierJourDepenses: string | null
+  bilan: BilanJour; dernierJourDepenses: string | null; creditsRembourses: number; habituels: number[]
 }
 export type BilanPeriode = {
   type: 'jour' | 'semaine' | 'mois'; debut: string; fin: string; ventes: number; depenses: number; misDeCote: number;
-  depensesParCategorie: ParCategorie[]; retraits: number; chargesFixes: number; benefice: number;
+  depensesParCategorie: ParCategorie[]; retraits: number; complement: number; chargesFixes: number; benefice: number;
   charges?: {
-    total: number; messages: string[];
-    lignes: { charge: string; icone: string; echeance: string; prevu: number; paye: number | null; du: number; reuni: number }[]
+    messages: string[];
+    lignes: { charge: string; icone: string; echeance: string; prevu: number; paye: number | null; reuni: number }[]
   };
   comparaison: { ventesPrecedentes: number; beneficePrecedent: number; evolutionVentes: number | null; evolutionBenefice: number | null };
   serie: { date: string; ventes: number; depenses: number }[];
@@ -53,8 +53,10 @@ export type BilanPeriode = {
   creditsEnCours: number; enveloppes: Enveloppe[]; caisse: Caisse
 }
 export type Etat = {
-  nomResto: string; modeVente: 'simple' | 'detaille'; plafond: number; aujourdhui: string;
+  nomResto: string; plafond: number; aujourdhui: string;
   joursDepuisSauvegardeCle: number | null; rappelSauvegarde: boolean
+  /** Nombre de jours passés que la gérante peut encore noter sans code PIN. */
+  joursLibres: number; joursOublies: string[]
 }
 
 let pinSuperviseur: string | null = null
@@ -95,9 +97,9 @@ export const api = {
 
 // ---------- Affichage ----------
 
-/** 14500 -> « 14 500 » */
-export const nombre = (n: number) => Math.round(n).toString().replace(/\B(?=(\d{3})+(?!\d))/g, ' ')
-export const fcfa = (n: number) => (n < 0 ? '- ' : '') + nombre(Math.abs(n)) + ' FCFA'
+/** 14500 -> « 14 500 » (espaces insécables : un montant n'est jamais coupé en fin de ligne) */
+export const nombre = (n: number) => Math.round(n).toString().replace(/\B(?=(\d{3})+(?!\d))/g, '\u00a0')
+export const fcfa = (n: number) => (n < 0 ? '- ' : '') + nombre(Math.abs(n)) + '\u00a0FCFA'
 
 const MOIS = ['janvier', 'février', 'mars', 'avril', 'mai', 'juin', 'juillet', 'août', 'septembre', 'octobre', 'novembre', 'décembre']
 const JOURS = ['dimanche', 'lundi', 'mardi', 'mercredi', 'jeudi', 'vendredi', 'samedi']

@@ -30,52 +30,47 @@ Pour développer :
 - serveur : `cd backend && mvnw spring-boot:run`
 - interface : `cd frontend && npm run dev`, puis ouvrez http://localhost:5173
 
+## Tests
+
+`cd backend && mvnw test` : les règles d'argent sont vérifiées sans base PostgreSQL, y compris une simulation de 4 mois.
+
 ## Premier réglage (superviseur)
 
 1. Ouvrez **Superviseur**. Le code PIN par défaut est **1234** : changez-le tout de suite (onglet « Code PIN »).
 2. **Réglages** : nom du resto, jours d'ouverture, fond de caisse de départ, plafond de confirmation.
-3. **Achats (catégories)** : la liste des achats proposés le soir (ingrédients et frais de préparation).
-4. **Charges fixes** : par mois (loyer, salaires…) ou par jour (épargne forcée).
-   La première échéance est choisie automatiquement : la prochaine, ou celle du mois suivant si elle tombe dans moins de 10 jours. Vous pouvez aussi la fixer vous-même.
+3. **Achats (catégories)** : la liste des achats proposés le soir.
+4. **Charges fixes** : par mois (loyer, salaires…) ou par jour (épargne).
+   La première date à payer est choisie automatiquement : la prochaine, ou celle du mois suivant si elle tombe dans moins de 10 jours.
 
-## Fonctionnement d'une journée
+## Les comptes du soir
 
-Rien n'est noté pendant le service. Le soir, depuis l'accueil, la gérante fait le **bilan du soir** en 3 étapes :
+Rien n'est noté pendant le service. Le soir, la gérante touche **Faire mes comptes du soir** :
 
-1. **Mes ventes** : le total de l'argent encaissé dans la journée (un seul montant).
-2. **Mes achats** : elle touche chaque achat (riz, haricots, spaghetti, œufs, saucisses, salade, oignons, gaz, eau…) et tape son prix. Le bouton « Reprendre les achats du … » recopie ceux du dernier jour.
-3. **Le résultat** : calculé tout seul. Ventes − achats − part du jour des charges = argent gagné, avec le minimum qu'il fallait vendre.
+1. **Mes ventes** : tout l'argent reçu dans la journée. Les crédits remboursés ce jour-là sont déjà notés : le logiciel les retire pour ne pas les compter deux fois. « Je n'ai rien vendu » note 0.
+2. **Mes achats** : elle touche l'image et tape le prix. Ses 8 achats les plus fréquents sont montrés en premier.
+3. **Ma boîte** (facultatif) : elle compte l'argent réel, et le logiciel dit si le compte est juste. Le lendemain, le calcul repart de l'argent compté.
+4. **Le résultat** : gagné ou perdu, combien mettre de côté, combien il doit y avoir dans la boîte.
 
-Charges installées par défaut (modifiables dans Superviseur > Charges fixes) :
+Un soir oublié est rappelé à l'accueil. La gérante peut noter ou corriger aujourd'hui et les 2 jours d'avant (`JOURS_LIBRES` dans `ParamService.java`). Pour un jour plus ancien : Superviseur > Jours passés.
 
-- Loyer : 35 000 FCFA par mois.
-- Deux salaires : 35 000 FCFA par mois chacun.
-- Épargne forcée : 5 000 FCFA par jour d'ouverture.
+## Règles de calcul
 
-La part du jour des charges mensuelles se calcule avec la règle R1 : ce qui reste à réunir, divisé par les jours d'ouverture restants avant l'échéance.
+- **R1, part du jour** (`EnveloppeService.java`) : ce qui reste à réunir, divisé par les jours d'ouverture restants avant la date à payer. Elle est mise de côté seulement si des ventes sont notées, et jamais au-delà de l'argent de la boîte.
+- **Paiement en retard** : il reste affiché jusqu'à « J'ai payé », sans empêcher de préparer le mois suivant.
+- **R2, R3, R5, bilans** (`BilanService.java`) : gagné = ventes − achats − mis de côté − différence sur les charges payées. Le calcul est le même pour un jour, une semaine et un mois : le mois est toujours la somme de ses jours.
+- **R4, boîte** (`CaisseService.java`) : fond de départ + ventes − achats − charges payées − argent pris pour la maison + écarts des comptages précédents.
 
-## Ce que fait le logiciel
-
-| Module | Où |
-|---|---|
-| F1 Ventes : total du jour (crédits à part) | Bilan du soir, étape 1 |
-| F2 Achats du jour, prix par article | Bilan du soir, étape 2 |
-| F3 Enveloppes et « J'ai payé » | « Mes enveloppes » |
-| F4 Résultat du jour et caisse attendue | Bilan du soir, étape 3 ; Bilans > Jour |
-| F5 Bilans semaine et mois, graphique, comparaison | Bilans |
-| F6 Impression, PDF, export Excel | Bilans (boutons en haut) |
-| F7 Crédits clients | Crédits |
-| F8 Paramètres, sauvegarde, restauration, historique | Superviseur (PIN) |
-
-Règles de calcul (section 5 du cahier des charges) :
-
-- **R1** dans `backend/.../service/EnveloppeService.java` ;
-- **R2 à R5** dans `backend/.../service/BilanService.java`.
+Impression, PDF et Excel : Superviseur > Rapports.
 
 ## Sauvegardes
 
-- **Automatiques**, dans `C:\Users\<vous>\MiniResto\sauvegardes` : une à chaque démarrage, une chaque soir à 22 h et une à la fermeture normale. Les 30 dernières sont gardées.
-- **Sur clé USB** : bouton « Sauvegarder sur ma clé ». Un rappel s'affiche si aucune sauvegarde sur clé n'a été faite depuis 7 jours.
+- **Automatiques**, dans `C:\Users\<vous>\MiniResto\sauvegardes` : une à chaque démarrage et une chaque soir à 22 h si le PC est allumé. Fermer la fenêtre n'arrête pas le logiciel, il reste prêt en arrière-plan. Les 30 dernières sont gardées.
+- **Sur clé USB** : Superviseur > Sauvegarde. Un point orange s'affiche à côté de « Superviseur » si aucune sauvegarde sur clé n'a été faite depuis 7 jours.
 - **Restauration** : Superviseur > Sauvegarde. Le logiciel affiche la date et le nombre de lignes, puis sauvegarde la base actuelle avant de la remplacer.
+- **Code PIN** : il n'est jamais écrit dans une sauvegarde, et une restauration garde le code actuel. Les sauvegardes faites avec l'ancienne version, elles, le contiennent encore.
 
 Pour restaurer sur un autre PC : installez PostgreSQL, créez une base `miniresto`, lancez le logiciel, puis restaurez le fichier de la clé.
+
+## Images
+
+Les dessins des achats sont dans `frontend/public/images` (Fluent Emoji de Microsoft, licence MIT). Vous pouvez les remplacer par de vraies photos.

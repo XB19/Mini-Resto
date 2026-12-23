@@ -10,7 +10,7 @@ export const ICONES: Record<string, { icone: LucideIcon; nom: string }> = {
   // Plats
   marmite: { icone: CookingPot, nom: 'Marmite' }, soupe: { icone: Soup, nom: 'Sauce / soupe' }, riz: { icone: Wheat, nom: 'Riz / céréale' },
   bol: { icone: Salad, nom: 'Bol' }, poulet: { icone: Drumstick, nom: 'Poulet' }, poisson: { icone: Fish, nom: 'Poisson' },
-  viande: { icone: Beef, nom: 'Viande' }, oeuf: { icone: Egg, nom: 'Œuf' }, haricot: { icone: Bean, nom: 'Haricot' },
+  viande: { icone: Beef, nom: 'Viande' }, saucisse: { icone: Beef, nom: 'Saucisse' }, oeuf: { icone: Egg, nom: 'Œuf' }, haricot: { icone: Bean, nom: 'Haricot' },
   banane: { icone: Banana, nom: 'Banane / alloco' }, sandwich: { icone: Sandwich, nom: 'Sandwich' }, burger: { icone: Hamburger, nom: 'Burger' },
   boisson: { icone: CupSoda, nom: 'Boisson' }, verre: { icone: GlassWater, nom: 'Eau' }, cafe: { icone: Coffee, nom: 'Café / thé' },
   biere: { icone: Beer, nom: 'Bière' }, lait: { icone: Milk, nom: 'Lait / yaourt' }, couverts: { icone: UtensilsCrossed, nom: 'Plat' },
@@ -27,8 +27,7 @@ export const ICONES: Record<string, { icone: LucideIcon; nom: string }> = {
   prise: { icone: Plug, nom: 'Courant' }, personne: { icone: User, nom: 'Salaire' }, tirelire: { icone: PiggyBank, nom: 'Épargne' }, batiment: { icone: Building2, nom: 'Local' }, epingle: { icone: Pin, nom: 'Autre' },
 }
 
-export const ICONES_PLATS = ['marmite', 'soupe', 'riz', 'bol', 'poulet', 'poisson', 'viande', 'oeuf', 'haricot', 'banane', 'sandwich', 'burger', 'boisson', 'verre', 'cafe', 'biere', 'lait', 'couverts']
-export const ICONES_DEPENSES = ['riz', 'haricot', 'soupe', 'oeuf', 'viande', 'poisson', 'crevette', 'goutte', 'legume', 'oignon', 'piment', 'salade', 'bol', 'panier', 'condiment', 'goutte', 'flamme', 'bois', 'sac', 'moto', 'bus', 'camion', 'eau', 'nettoyage', 'outil', 'carburant', 'carton']
+export const ICONES_DEPENSES = ['riz', 'haricot', 'soupe', 'oeuf', 'viande', 'saucisse', 'poulet', 'poisson', 'crevette', 'banane', 'boisson', 'legume', 'oignon', 'piment', 'salade', 'bol', 'panier', 'condiment', 'goutte', 'flamme', 'bois', 'sac', 'moto', 'bus', 'camion', 'eau', 'nettoyage', 'outil', 'carburant', 'carton']
 export const ICONES_CHARGES = ['maison', 'personne', 'tirelire', 'electricite', 'ampoule', 'flamme', 'eau', 'telephone', 'facture', 'boutique', 'batiment', 'prise', 'epingle']
 
 /** Les anciennes données (émojis) sont reprises automatiquement. */
@@ -44,4 +43,12 @@ export function Icone({ nom, defaut = 'carton', ...props }: { nom?: string | nul
   const cle = nom && ICONES[nom] ? nom : (nom && ANCIENS[nom]) || defaut
   const C = (ICONES[cle] ?? ICONES.carton).icone
   return <C strokeWidth={1.9} {...props} />
+}
+
+/** Achats qui ont un dessin en couleur dans public/images (plus facile à reconnaître qu'une icône). */
+const IMAGES: Record<string, string> = Object.fromEntries(ICONES_DEPENSES.map(n => [n, `/images/${n}.svg`]))
+
+export function ImageAchat({ nom, taille = 64 }: { nom?: string | null; taille?: number }) {
+  const cle = nom && IMAGES[nom] ? nom : (nom && ANCIENS[nom]) || 'carton'
+  return <img className="image-achat" src={IMAGES[cle] ?? IMAGES.carton} width={taille} height={taille} alt="" />
 }

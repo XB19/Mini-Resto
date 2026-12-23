@@ -14,8 +14,9 @@ public interface MiseDeCoteRepo extends JpaRepository<MiseDeCote, Long> {
     @Query("select coalesce(sum(m.montant),0) from MiseDeCote m where m.chargeFixeId = ?1 and m.echeance = ?2")
     long totalPourEcheance(Long chargeFixeId, LocalDate echeance);
 
-    @Query("select coalesce(sum(m.montant),0) from MiseDeCote m where m.chargeFixeId = ?1 and m.echeance = ?2 and m.date < ?3")
-    long totalPourEcheanceAvant(Long chargeFixeId, LocalDate echeance, LocalDate avant);
+    /** Tout ce qui a été mis de côté pour une charge jusqu'à un jour (inclus). */
+    @Query("select m from MiseDeCote m where m.chargeFixeId = ?1 and m.date <= ?2")
+    List<MiseDeCote> jusqua(Long chargeFixeId, LocalDate fin);
 
     @Query("select coalesce(sum(m.montant),0) from MiseDeCote m where m.chargeFixeId = ?1")
     long totalCharge(Long chargeFixeId);

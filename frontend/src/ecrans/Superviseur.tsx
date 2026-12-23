@@ -1,24 +1,27 @@
 import { useEffect, useState } from 'react'
 import {
-  ArchiveRestore, ArrowLeft, CalendarDays, Check, Delete, FolderOpen, History, KeyRound, Lock, LockOpen, MonitorDown,
+  ArchiveRestore, ArrowLeft, CalendarDays, ChartColumn, ClipboardPen, Check, Delete, FolderOpen, History, KeyRound, Lock, LockOpen, MonitorDown,
   Pencil, PiggyBank, Plus, Save, Settings, ShoppingCart, Usb, type LucideIcon,
 } from 'lucide-react'
-import { api, dateCourte, fcfa, setPin, type Categorie, type ChargeFixe, type Enveloppe, type Jour } from '../api'
+import { api, dateCourte, fcfa, setPin, type BilanJour, type Categorie, type ChargeFixe, type Jour } from '../api'
 import { useApp } from '../contexte'
 import { Icone, ICONES, ICONES_CHARGES, ICONES_DEPENSES } from '../icones'
 import EntetePage from '../composants/EntetePage'
+import Bilans from './Bilans'
+import Journee from './Journee'
 import Lignes from '../composants/Lignes'
 import Modale from '../composants/Modale'
 import SauvegardeCle from '../composants/SauvegardeCle'
 
-type Onglet = 'reglages' | 'plats' | 'categories' | 'charges' | 'sauvegarde' | 'jours' | 'pin' | 'journal'
+type Onglet = 'reglages' | 'rapports' | 'categories' | 'charges' | 'sauvegarde' | 'jours' | 'pin' | 'journal'
 const ONGLETS: [Onglet, string, LucideIcon][] = [
   ['reglages', 'Réglages', Settings], ['categories', 'Achats (catégories)', ShoppingCart],
-  ['charges', 'Charges fixes', PiggyBank], ['sauvegarde', 'Sauvegarde', Save], ['jours', 'Jours passés', CalendarDays],
+  ['charges', 'Charges fixes', PiggyBank], ['sauvegarde', 'Sauvegarde', Save], ['jours', 'Jours passés', CalendarDays], ['rapports', 'Rapports', ChartColumn],
   ['pin', 'Code PIN', KeyRound], ['journal', 'Historique', History],
 ]
 
 export default function Superviseur() {
+  const app = useApp()
   const [ouvert, setOuvert] = useState(false)
   const [onglet, setOnglet] = useState<Onglet>('reglages')
   useEffect(() => () => setPin(null), [])
@@ -33,7 +36,17 @@ export default function Superviseur() {
       <div className="segments" style={{ marginBottom: 18 }}>
         {ONGLETS.map(([o, t, I]) => <button key={o} className={`segment ${onglet === o ? 'actif' : ''}`} onClick={() => setOnglet(o)}><I size={20} />{t}</button>)}
       </div>
-      <div className="carte">
+      {app.etat?.rappelSauvegarde && onglet !== 'sauvegarde' && (
+        <div className="bandeau b-orange" style={{ marginBottom: 18 }}>
+          <Usb size={26} />
+          <span>{app.etat.joursDepuisSauvegardeCle == null
+            ? "Aucune sauvegarde sur clé USB n'a encore été faite."
+            : `Dernière sauvegarde sur clé USB il y a ${app.etat.joursDepuisSauvegardeCle} jours.`}</span>
+          <button className="btn btn-orange btn-s" onClick={() => setOnglet('sauvegarde')}><Usb size={20} />Faire la sauvegarde</button>
+        </div>
+      )}
+      {onglet === 'rapports' && <Bilans exports />}
+      {onglet !== 'rapports' && <div className="carte">
         {onglet === 'reglages' && <Reglages />}
         {onglet === 'categories' && <Categories />}
         {onglet === 'charges' && <Charges />}
@@ -41,7 +54,7 @@ export default function Superviseur() {
         {onglet === 'jours' && <JoursPasses />}
         {onglet === 'pin' && <ChangerPin />}
         {onglet === 'journal' && <Historique />}
-      </div>
+      </div>}
     </div>
   )
 }
@@ -183,20 +196,15 @@ function Categories() {
 
 /** Ce que le resto doit mettre de côté chaque jour pour couvrir toutes les charges. */
 function Repartition({ version }: { version: number }) {
-  const [env, setEnv] = useState<Enveloppe[]>([])
-  useEffect(() => { api.get<Enveloppe[]>('/enveloppes').then(setEnv).catch(() => {}) }, [version])
-  if (env.length === 0) return null
-  const total = env.reduce((s, e) => s + e.partAujourdhui, 0)
+  const [b, setB] = useState<BilanJour | null>(null)
+  useEffect(() => { api.get<BilanJour>('/bilan/jour').then(setB).catch(() => {}) }, [version])
+  if (!b || b.detailPrevu.length === 0) return null
   return (
     <div className="repartition">
       <div className="carte-entete"><div className="pastille-icone p-bleu"><PiggyBank size={26} /></div><h3>Répartition d'aujourd'hui</h3></div>
       <div className="liste-cle">
-        {env.map(e => (
-          <div key={e.chargeId}><Icone nom={e.icone} defaut="epingle" size={22} className="t-bleu" />{e.nom}
-            <span className="petit">{e.frequence === 'jour' ? 'montant fixe' : `${fcfa(e.manque)} restent à réunir en ${e.joursOuvertsRestants} j`}</span>
-            <span className="valeur t-bleu">{fcfa(e.partAujourdhui)}</span></div>
-        ))}
-        <div><b>Total à couvrir par les ventes chaque jour</b><span className="valeur t-bleu" style={{ fontSize: 22 }}>{fcfa(total)}</span></div>
+        {b.detailPrevu.map(m => <div key={m.charge}>{m.charge}<span className="valeur t-bleu">{fcfa(m.montant)}</span></div>)}
+        <div><b>Total à couvrir par les ventes chaque jour</b><span className="valeur t-bleu" style={{ fontSize: 22 }}>{fcfa(b.partPrevue)}</span></div>
       </div>
       <p className="petit">Le montant de chaque jour s'ajuste tout seul si le resto rate des jours. Il s'ajoute au prix des achats du jour.</p>
     </div>
@@ -218,10 +226,10 @@ function Charges() {
         <h2>Charges fixes</h2>
         <div className="actions"><button className="btn btn-vert" onClick={() => setEdit({ nom: '', montantMensuel: 0, jourEcheance: 5, icone: 'maison', actif: true, frequence: 'mois' })}><Plus size={22} />Ajouter une charge fixe</button></div>
       </div>
-      <p className="petit">Charges par mois : chaque jour d'ouverture, le logiciel met de côté (montant − déjà mis de côté) ÷ jours d'ouverture restants avant l'échéance, arrondi à la centaine supérieure. Charges par jour (épargne) : le montant est mis de côté chaque jour d'ouverture.</p>
+      <p className="petit">Charges par mois : chaque jour d'ouverture, le logiciel demande de mettre de côté (montant − déjà mis de côté) ÷ jours d'ouverture restants avant la date à payer, arrondi à la centaine supérieure, sans dépasser l'argent de la boîte. Charges par jour (épargne) : le montant est mis de côté chaque jour d'ouverture.</p>
       <Repartition version={liste.length + liste.reduce((s, c) => s + c.montantMensuel, 0)} />
       <table className="tableau">
-        <thead><tr><th>Charge</th><th>Montant</th><th>Échéance</th><th>1re échéance</th><th>Active</th><th></th></tr></thead>
+        <thead><tr><th>Charge</th><th>Montant</th><th>À payer</th><th>1re fois</th><th>Active</th><th></th></tr></thead>
         <tbody>
           {liste.map(c => (
             <tr key={c.id} className={c.actif ? '' : 'inactif'}>
@@ -249,7 +257,7 @@ function Charges() {
               <label>Montant par {edit.frequence === 'jour' ? "jour d'ouverture" : 'mois'} (FCFA)<input className="champ" inputMode="numeric" value={edit.montantMensuel || ''} onChange={e => setEdit({ ...edit, montantMensuel: Number(e.target.value.replace(/\D/g, '')) })} /></label>
               {edit.frequence !== 'jour' && <>
                 <label>Jour de paiement (1 à 31, 31 = fin du mois)<input className="champ" inputMode="numeric" value={edit.jourEcheance || ''} onChange={e => setEdit({ ...edit, jourEcheance: Number(e.target.value.replace(/\D/g, '').slice(0, 2)) })} /></label>
-                <label>Première échéance (vide = automatique)
+                <label>Première date à payer (vide = automatique)
                   <input className="champ" type="date" value={edit.premiereEcheance ?? ''} onChange={e => setEdit({ ...edit, premiereEcheance: e.target.value || null })} />
                 </label>
               </>}
@@ -304,7 +312,7 @@ function Sauvegarde() {
         <button className="btn btn-bleu btn-l" onClick={() => setCle(true)}><Usb size={24} />Sauvegarder sur ma clé</button>
         <button className="btn btn-contour btn-l" onClick={maintenant}><MonitorDown size={24} />Sauvegarder sur le PC maintenant</button>
       </div>
-      <p className="petit">Une sauvegarde automatique est faite à chaque ouverture, chaque soir à 22 h et à la fermeture. Les 30 dernières sont gardées dans : <b>{locales?.dossier}</b></p>
+      <p className="petit">Une sauvegarde automatique est faite à chaque démarrage et chaque soir à 22 h. Les 30 dernières sont gardées dans : <b>{locales?.dossier}</b></p>
 
       <h2 style={{ marginTop: 10 }}>Restaurer une sauvegarde</h2>
       <label className="btn btn-contour fichier">
@@ -344,13 +352,16 @@ function JoursPasses() {
     return d.toISOString().slice(0, 10)
   })
   const [jour, setJour] = useState<Jour | null>(null)
+  const [noter, setNoter] = useState(false)
   useEffect(() => { api.get<Jour>('/jour?date=' + date).then(setJour).catch(app.erreur) }, [date, app.version]) // eslint-disable-line react-hooks/exhaustive-deps
+  if (noter) return <Journee date={date} etapeInitiale={1} onFin={() => { setNoter(false); app.rafraichir() }} />
   return (
     <div className="formulaire">
-      <h2>Corriger un jour passé</h2>
-      <p className="petit">La gérante ne peut corriger que les saisies du jour. Ici, le superviseur peut corriger ou supprimer les lignes des jours passés (tout est noté dans l'historique).</p>
+      <h2>Noter ou corriger un jour passé</h2>
+      <p className="petit">La gérante peut noter et corriger aujourd'hui et les {app.etat?.joursLibres ?? 2} jours d'avant. Ici, le superviseur peut le faire pour n'importe quel jour (tout est noté dans l'historique).</p>
       <label className="court">Jour à corriger<input className="champ" type="date" value={date} max={app.etat?.aujourdhui} onChange={e => setDate(e.target.value)} /></label>
-      {jour && <Lignes jour={jour} date={date} />}
+      <div><button className="btn btn-vert btn-l" onClick={() => setNoter(true)}><ClipboardPen size={24} />Noter cette journée (ventes et achats)</button></div>
+      {jour && <Lignes jour={jour} date={date} modifiable />}
     </div>
   )
 }
@@ -377,7 +388,7 @@ function ChangerPin() {
 type LigneJournal = { id: number; dateHeure: string; action: string; table: string; ligneId: number | null; ancienneValeur: string | null; auteur: string }
 const TABLES: Record<string, string> = {
   vente: 'Vente', depense: 'Dépense', retrait_maison: 'Retrait maison', paiement_charge: 'Paiement de charge',
-  plat: 'Plat', categorie: 'Catégorie', charge_fixe: 'Charge fixe', parametre: 'Réglages',
+  comptage: 'Argent compté', plat: 'Plat', categorie: 'Catégorie', charge_fixe: 'Charge fixe', parametre: 'Réglages',
 }
 
 function Historique() {

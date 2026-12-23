@@ -29,7 +29,7 @@ public class SauvegardeService {
     private static final Logger log = LoggerFactory.getLogger(SauvegardeService.class);
     /** Tables sauvegardées, dans l'ordre de restauration. */
     public static final List<String> TABLES = List.of("parametre", "plat", "categorie", "charge_fixe", "client_credit",
-            "vente", "depense", "mise_de_cote", "paiement_charge", "retrait_maison", "journal");
+            "vente", "depense", "mise_de_cote", "paiement_charge", "retrait_maison", "comptage", "journal");
     private static final DateTimeFormatter NOM = DateTimeFormatter.ofPattern("yyyy-MM-dd_HH'h'mm");
 
     private final JdbcTemplate jdbc;
@@ -55,7 +55,9 @@ public class SauvegardeService {
         sb.append("\"resto\":").append(texteJson(params.get(ParamService.NOM_RESTO))).append(",\"tables\":{");
         for (int i = 0; i < TABLES.size(); i++) {
             String t = TABLES.get(i);
-            String data = jdbc.queryForObject("select coalesce(json_agg(t), '[]'::json)::text from " + t + " t", String.class);
+            // Le code PIN n'est jamais écrit dans une sauvegarde : le fichier peut être lu par n'importe qui.
+            String filtre = t.equals("parametre") ? " where t.cle <> 'pin'" : "";
+            String data = jdbc.queryForObject("select coalesce(json_agg(t), '[]'::json)::text from " + t + " t" + filtre, String.class);
             sb.append(i == 0 ? "" : ",").append('"').append(t).append("\":").append(data);
         }
         return sb.append("}}").toString();
@@ -183,6 +185,7 @@ public class SauvegardeService {
         JsonNode racine = lire(contenu);
         Path avant = sauvegardeAuto();
         if (avant == null) throw Erreur.invalide("Impossible de sauvegarder la base actuelle : restauration annulée.");
+        String pin = params.get(ParamService.PIN); // on garde le code PIN actuel
         jdbc.execute("truncate table " + String.join(", ", TABLES) + " restart identity");
         for (String t : TABLES) {
             JsonNode lignes = racine.path("tables").path(t);
@@ -192,6 +195,8 @@ public class SauvegardeService {
                 jdbc.execute("select setval(pg_get_serial_sequence('" + t + "', 'id'), coalesce((select max(id) from " + t + "), 0) + 1, false)");
             }
         }
+        jdbc.update("delete from parametre where cle = 'pin'");
+        jdbc.update("insert into parametre (cle, valeur) values ('pin', ?)", pin);
         Map<String, Object> r = resume(contenu);
         r.put("sauvegardeAvant", avant.getFileName().toString());
         return r;

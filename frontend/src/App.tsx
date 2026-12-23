@@ -17,7 +17,7 @@ type Question = { message: string; oui: string; danger?: boolean; repondre: (r: 
 const MENU: { ecran: Ecran; icone: LucideIcon; texte: string }[] = [
   { ecran: 'accueil', icone: House, texte: "Aujourd'hui" },
   { ecran: 'enveloppes', icone: PiggyBank, texte: 'Mes enveloppes' },
-  { ecran: 'bilans', icone: ChartColumn, texte: 'Bilans' },
+  { ecran: 'bilans', icone: ChartColumn, texte: 'Mes bilans' },
   { ecran: 'credits', icone: BookUser, texte: 'Crédits clients' },
 ]
 
@@ -28,6 +28,7 @@ export default function App() {
     return ['journee', 'enveloppes', 'bilans', 'credits', 'maison', 'superviseur'].includes(h) ? h : 'accueil'
   })
   const [etape, setEtape] = useState<Etape>(() => (Number(window.location.hash.split('/')[1]) || 1) as Etape)
+  const [jourChoisi, setJourChoisi] = useState<string | undefined>()
   const [etat, setEtat] = useState<Etat | null>(null)
   const [horsLigne, setHorsLigne] = useState(false)
   const [toast, setToast] = useState<Toast | null>(null)
@@ -39,9 +40,14 @@ export default function App() {
   const rechargerEtat = useCallback(() => {
     api.get<Etat>('/etat').then(e => { setEtat(e); setHorsLigne(false) }).catch(() => setHorsLigne(true))
   }, [])
-  useEffect(() => { rechargerEtat() }, [rechargerEtat])
+  // Relu à chaque enregistrement et chaque minute : la date reste juste si le logiciel est ouvert à minuit.
+  useEffect(() => {
+    rechargerEtat()
+    const t = window.setInterval(rechargerEtat, 60_000)
+    return () => window.clearInterval(t)
+  }, [rechargerEtat, version])
   useEffect(() => { if (etat) document.title = etat.nomResto }, [etat])
-  useEffect(() => { page.current?.scrollTo(0, 0) }, [ecran])
+  useEffect(() => { page.current?.scrollTo(0, 0) }, [ecran, etape])
 
   const montrer = (t: Omit<Toast, 'id'>, duree: number) => {
     window.clearTimeout(minuteur.current)
@@ -54,8 +60,7 @@ export default function App() {
 
   const ctx: AppCtx = {
     etat,
-    aller: (e, et) => { if (et) setEtape(et); setEcran(e) },
-    etape,
+    aller: (e, et, date) => { setEtape(et ?? 1); setJourChoisi(date); setEcran(e) },
     enregistre: (message = "C'est enregistré", annuler) => {
       setVersion(v => v + 1)
       montrer({ message, annuler }, annuler ? 6000 : 2000)
@@ -89,8 +94,9 @@ export default function App() {
     const I = m.icone
     const actif = ecran === m.ecran || (m.ecran === 'accueil' && ['journee', 'maison'].includes(ecran))
     return (
-      <button key={m.ecran} className={`nav ${classe} ${actif ? 'actif' : ''}`} onClick={() => setEcran(m.ecran)} title={m.texte}>
+      <button key={m.ecran} className={`nav ${classe} ${actif ? 'actif' : ''}`} onClick={() => ctx.aller(m.ecran)} title={m.texte}>
         <I size={26} strokeWidth={2} /><span>{m.texte}</span>
+        {m.ecran === 'superviseur' && etat?.rappelSauvegarde && <i className="point" title="Sauvegarde sur clé USB à faire" />}
       </button>
     )
   }
@@ -123,7 +129,7 @@ export default function App() {
             </div>
           )}
           {ecran === 'accueil' && <Accueil />}
-          {ecran === 'journee' && <Journee key={etape} />}
+          {ecran === 'journee' && <Journee key={`${jourChoisi}-${etape}`} date={jourChoisi} etapeInitiale={etape} onFin={() => ctx.aller('accueil')} />}
           {ecran === 'enveloppes' && <Enveloppes />}
           {ecran === 'bilans' && <Bilans />}
           {ecran === 'credits' && <Credits />}

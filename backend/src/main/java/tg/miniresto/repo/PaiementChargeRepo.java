@@ -19,6 +19,9 @@ public interface PaiementChargeRepo extends JpaRepository<PaiementCharge, Long> 
     @Query("select coalesce(sum(p.montantPaye),0) from PaiementCharge p where p.supprime = false and p.chargeFixeId = ?1")
     long totalCharge(Long chargeFixeId);
 
+    @Query("select p from PaiementCharge p where p.supprime = false and p.chargeFixeId = ?1 and p.date <= ?2")
+    List<PaiementCharge> jusqua(Long chargeFixeId, LocalDate fin);
+
     @Query("select coalesce(sum(p.montantPaye),0) from PaiementCharge p where p.supprime = false and p.date <= ?1")
     long totalJusqua(LocalDate fin);
 }

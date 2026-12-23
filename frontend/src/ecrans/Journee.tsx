@@ -1,76 +1,87 @@
 import { useEffect, useState } from 'react'
 import {
-  ArrowRight, Banknote, BookUser, Check, ChevronDown, ChevronUp, CircleCheck, CopyPlus, Flame, House, PiggyBank,
-  Printer, ShoppingBasket, Target, Trash2, TrendingDown, TrendingUp, Vault,
+  ArrowRight, Banknote, BookUser, Check, ChevronDown, ChevronUp, CircleCheck, CopyPlus, LayoutGrid, PiggyBank, Scale,
+  ShoppingBasket, Target, Trash2, TrendingDown, TrendingUp, TriangleAlert, Vault, type LucideIcon,
 } from 'lucide-react'
-import { createPortal } from 'react-dom'
-import { api, dateCourte, fcfa, type Categorie, type Enveloppe, type Journee as JourneeT } from '../api'
+import { api, dateCourte, dateLongue, fcfa, nomJour, type BilanJour, type Categorie, type Journee as JourneeT } from '../api'
 import { useApp, type Etape } from '../contexte'
-import { Icone } from '../icones'
+import { ImageAchat } from '../icones'
 import { Gros } from '../composants/Bilan'
 import EntetePage from '../composants/EntetePage'
+import Modale from '../composants/Modale'
 import Pave from '../composants/Pave'
-import { RapportJour } from '../composants/Rapport'
+import Ecouter from '../composants/Voix'
 
-const ETAPES: { n: Etape; titre: string; icone: typeof Banknote }[] = [
+const ETAPES: { n: Etape; titre: string; icone: LucideIcon }[] = [
   { n: 1, titre: 'Mes ventes', icone: Banknote },
   { n: 2, titre: 'Mes achats', icone: ShoppingBasket },
-  { n: 3, titre: 'Le résultat', icone: Target },
+  { n: 3, titre: 'Ma boîte', icone: Vault },
+  { n: 4, titre: 'Le résultat', icone: Target },
 ]
 
-/** Bilan du soir : 1. total des ventes, 2. prix de chaque achat, 3. résultat calculé tout seul. */
-export default function Journee() {
+type PropsEtape = { j: JourneeT; url: (chemin: string) => string; passe: boolean; onMaj: (j: JourneeT) => void; aller: (n: Etape) => void }
+
+/**
+ * Comptes du soir : 1. ventes, 2. achats, 3. argent compté dans la boîte, 4. résultat calculé tout seul.
+ * Pour un jour passé, on saute la boîte : l'argent d'hier ne peut plus être compté.
+ */
+export default function Journee({ date, etapeInitiale, onFin }: { date?: string; etapeInitiale: Etape; onFin: () => void }) {
   const app = useApp()
   const [j, setJ] = useState<JourneeT | null>(null)
   const [categories, setCategories] = useState<Categorie[]>([])
-  const etape = app.etape
+  const [etape, setEtape] = useState<Etape>(etapeInitiale)
+  const passe = !!date && date !== app.etat?.aujourdhui
+  const url = (chemin: string) => `/journee${chemin}${date ? `?date=${date}` : ''}`
 
   useEffect(() => {
-    api.get<JourneeT>('/journee').then(setJ).catch(app.erreur)
+    api.get<JourneeT>(url('')).then(setJ).catch(app.erreur)
     api.get<Categorie[]>('/categories').then(setCategories).catch(app.erreur)
-  }, [app.version]) // eslint-disable-line react-hooks/exhaustive-deps
+  }, [app.version, date]) // eslint-disable-line react-hooks/exhaustive-deps
 
-  const fait = (n: Etape) => n === 1 ? j?.totalVentes != null : n === 2 ? (j?.depenses.length ?? 0) > 0 : false
+  const fait = (n: Etape) => n === 1 ? j?.totalVentes != null : n === 2 ? (j?.depenses.length ?? 0) > 0 : n === 3 ? j?.bilan.caisse.compte != null : false
+  const etapes = ETAPES.filter(e => !(passe && e.n === 3))
+  const props = j && { j, url, passe, onMaj: setJ, aller: setEtape }
 
   return (
     <div>
-      <EntetePage onRetour={() => app.aller('accueil')} titre="Bilan de la journée" sousTitre={j ? `Journée du ${dateCourte(j.date)}` : ''} />
+      <EntetePage onRetour={onFin} titre={passe ? `Comptes de ${dateLongue(date!)}` : 'Mes comptes du soir'} />
 
       <div className="stepper">
-        {ETAPES.map(({ n, titre, icone: I }, i) => (
+        {etapes.map(({ n, titre, icone: I }, i) => (
           <div key={n} className="stepper-bloc">
             {i > 0 && <div className={`stepper-trait ${etape >= n ? 'actif' : ''}`} />}
-            <button className={`stepper-etape ${etape === n ? 'actif' : ''} ${fait(n) && etape !== n ? 'fait' : ''}`} onClick={() => app.aller('journee', n)}>
+            <button className={`stepper-etape ${etape === n ? 'actif' : ''} ${fait(n) && etape !== n ? 'fait' : ''}`} onClick={() => setEtape(n)}>
               <span className="stepper-rond">{fait(n) && etape !== n ? <Check size={22} strokeWidth={3} /> : <I size={22} />}</span>
-              <span><small>Étape {n}</small>{titre}</span>
+              <span><small>Étape {i + 1}</small>{titre}</span>
             </button>
           </div>
         ))}
       </div>
 
-      {!j ? <p className="vide">Chargement…</p>
-        : etape === 1 ? <EtapeVentes j={j} />
-        : etape === 2 ? <EtapeAchats j={j} categories={categories} onMaj={setJ} />
-        : <EtapeResultat j={j} categories={categories} />}
+      {!props ? <p className="vide">Chargement…</p>
+        : etape === 1 ? <EtapeVentes {...props} />
+        : etape === 2 ? <EtapeAchats {...props} categories={categories} />
+        : etape === 3 ? <EtapeBoite {...props} />
+        : <EtapeResultat {...props} categories={categories} onFin={onFin} />}
     </div>
   )
 }
 
-// ---------------------------------------------------------------- Étape 1
+// ---------------------------------------------------------------- Ventes
 
-function EtapeVentes({ j }: { j: JourneeT }) {
+function EtapeVentes({ j, url, passe, onMaj, aller }: PropsEtape) {
   const app = useApp()
   const [montant, setMontant] = useState(j.totalVentes ? String(j.totalVentes) : '')
+  const quand = passe ? nomJour(j.date) : "aujourd'hui"
 
-  const valider = async () => {
-    const m = Number(montant)
-    if (!await app.montantOk(m)) return
+  const enregistrer = async (m: number) => {
     try {
-      await api.put('/journee/ventes', { montant: m })
-      app.enregistre(`C'est enregistré · ventes du jour ${fcfa(m)}`)
-      app.aller('journee', 2)
+      onMaj(await api.put<JourneeT>(url('/ventes'), { montant: m }))
+      app.enregistre(m > 0 ? `C'est enregistré · ventes ${fcfa(m)}` : "C'est noté · rien vendu")
+      aller(2)
     } catch (e) { app.erreur(e) }
   }
+  const valider = async () => { if (await app.montantOk(Number(montant))) enregistrer(Number(montant)) }
 
   return (
     <div className="saisie">
@@ -78,204 +89,243 @@ function EtapeVentes({ j }: { j: JourneeT }) {
         <div className="carte carte-consigne">
           <div className="pastille-icone p-vert grande"><Banknote size={36} /></div>
           <div>
-            <p className="question-saisie">Combien d'argent avez-vous encaissé aujourd'hui ?</p>
-            <p className="petit">Comptez l'argent des ventes de la journée (ayimolou, accompagnements, boissons…) et tapez le total.</p>
+            <p className="question-saisie">Combien d'argent avez-vous reçu {quand} ?</p>
+            <p className="petit">Comptez tout l'argent reçu des clients, puis tapez le total.</p>
           </div>
         </div>
-        {j.totalVentes != null && (
-          <div className="bandeau b-vert"><CircleCheck size={24} /><span>Déjà noté : <b>{fcfa(j.totalVentes)}</b>. Tapez un autre montant pour le corriger.</span></div>
+        {j.creditsRembourses > 0 && (
+          <div className="bandeau b-bleu"><BookUser size={24} /><span>Des clients ont remboursé <b>{fcfa(j.creditsRembourses)}</b>. Comptez-les aussi dans le total.</span></div>
         )}
-        <button className="bandeau b-orange" onClick={() => app.aller('credits')}>
-          <BookUser size={24} /><span>Un client a mangé sans payer ? Notez-le dans <b>Crédits clients</b>.</span>
-          <ArrowRight size={22} style={{ marginLeft: 'auto' }} />
-        </button>
+        {j.totalVentes != null && (
+          <div className="bandeau b-vert"><CircleCheck size={24} /><span>Déjà noté : <b>{fcfa(j.totalVentes)}</b>. Vous pouvez corriger.</span></div>
+        )}
+        {!passe && (
+          <button className="bandeau b-orange" onClick={() => app.aller('credits')}>
+            <BookUser size={24} /><span>Un client a mangé sans payer ?</span>
+            <ArrowRight size={22} style={{ marginLeft: 'auto' }} />
+          </button>
+        )}
+        {j.creditsRembourses === 0 && !montant && (
+          <button className="btn btn-contour btn-l" onClick={() => enregistrer(0)}>Je n'ai rien vendu {passe ? 'ce jour-là' : "aujourd'hui"}</button>
+        )}
       </div>
-      <Pave valeur={montant} onChange={setMontant} onValider={valider} couleur="vert" texteValider="Valider et passer aux achats"
+      <Pave valeur={montant} onChange={setMontant} onValider={valider} couleur="vert" texteValider="C'est bon, continuer"
         rapides={[1000, 5000, 10000]} />
     </div>
   )
 }
 
-// ---------------------------------------------------------------- Étape 2
+// ---------------------------------------------------------------- Achats
 
-function EtapeAchats({ j, categories, onMaj }: { j: JourneeT; categories: Categorie[]; onMaj: (j: JourneeT) => void }) {
+const NB_HABITUELS = 8
+
+function EtapeAchats({ j, url, passe, onMaj, aller, categories }: PropsEtape & { categories: Categorie[] }) {
   const app = useApp()
   const [choix, setChoix] = useState<Categorie | null>(null)
   const [montant, setMontant] = useState('')
-  const [note, setNote] = useState('')
+  const [tous, setTous] = useState(false)
   const parCat = new Map(j.depenses.map(d => [d.categorieId, d]))
   const total = j.depenses.reduce((s, d) => s + d.montant, 0)
 
-  const ouvrir = (c: Categorie) => {
-    const d = parCat.get(c.id)
-    setChoix(c); setMontant(d ? String(d.montant) : ''); setNote(d?.note ?? '')
-  }
+  // D'abord les achats les plus fréquents, complétés par la liste normale ; un achat déjà noté reste toujours visible.
+  const rang = (c: Categorie) => { const i = j.habituels.indexOf(c.id); return i < 0 ? j.habituels.length + c.ordre : i }
+  const tries = [...categories].sort((a, b) => rang(a) - rang(b))
+  const affiches = tous ? tries : tries.filter((c, i) => i < NB_HABITUELS || parCat.has(c.id))
+
+  const ouvrir = (c: Categorie) => { setChoix(c); setMontant(parCat.has(c.id) ? String(parCat.get(c.id)!.montant) : '') }
 
   const enregistrer = async (m: number) => {
     if (!choix) return
     if (m > 0 && !await app.montantOk(m)) return
     try {
-      onMaj(await api.put<JourneeT>(`/journee/depenses/${choix.id}`, { montant: m, note }))
+      onMaj(await api.put<JourneeT>(url(`/depenses/${choix.id}`), { montant: m, note: parCat.get(choix.id)?.note }))
       app.enregistre(m > 0 ? `C'est enregistré · ${choix.nom} ${fcfa(m)}` : `${choix.nom} enlevé`)
       setChoix(null)
     } catch (e) { app.erreur(e) }
   }
 
   const reprendre = async () => {
-    try { onMaj(await api.post<JourneeT>('/journee/depenses/reprendre')); app.enregistre('Les achats ont été repris. Corrigez ce qui a changé.') }
+    try { onMaj(await api.post<JourneeT>(url('/depenses/reprendre'))); app.enregistre('Touchez un achat pour changer son prix.') }
     catch (e) { app.erreur(e) }
   }
-
-  const groupe = (g: 'ingredient' | 'frais', titre: string, icone: React.ReactNode) => (
-    <>
-      <h3 className="titre-groupe">{icone}{titre}</h3>
-      <div className="grille-achats">
-        {categories.filter(c => (c.groupe ?? 'ingredient') === g).map(c => {
-          const d = parCat.get(c.id)
-          return (
-            <button key={c.id} className={`achat ${d ? 'note' : ''} ${choix?.id === c.id ? 'choisi' : ''}`} onClick={() => ouvrir(c)}>
-              <div className={`pastille-icone ${d ? 'p-rouge' : ''}`}><Icone nom={c.icone} size={26} /></div>
-              <span className="achat-nom">{c.nom}</span>
-              <span className="achat-prix">{d ? fcfa(d.montant) : 'Ajouter'}</span>
-            </button>
-          )
-        })}
-      </div>
-    </>
-  )
 
   return (
     <div className="achats">
       <div className="achats-liste">
-        {groupe('ingredient', 'Ingrédients', <ShoppingBasket size={24} />)}
-        {groupe('frais', 'Frais de préparation', <Flame size={24} />)}
+        <p className="question-saisie">Qu'avez-vous acheté ? Touchez l'image.</p>
+        <div className="grille-achats">
+          {affiches.map(c => {
+            const d = parCat.get(c.id)
+            return (
+              <button key={c.id} className={`achat ${d ? 'note' : ''}`} onClick={() => ouvrir(c)}>
+                <ImageAchat nom={c.icone} />
+                <span className="achat-nom">{c.nom}</span>
+                {d && <span className="achat-prix">{fcfa(d.montant)}</span>}
+              </button>
+            )
+          })}
+          {!tous && affiches.length < categories.length && (
+            <button className="achat achat-plus" onClick={() => setTous(true)}><LayoutGrid size={44} /><span className="achat-nom">Autres achats</span></button>
+          )}
+        </div>
       </div>
 
       <aside className="achats-panneau">
-        {choix ? (
-          <div className="pave-panneau">
-            <div className="panneau-titre">
-              <div className="pastille-icone p-rouge"><Icone nom={choix.icone} size={26} /></div>
-              <div className="ligne-texte"><span className="ligne-titre">{choix.nom}</span><span className="ligne-detail">Combien avez-vous payé ?</span></div>
+        <div className="carte panier">
+          <div className="panier-total"><span>Total des achats</span><Gros v={total} className="t-rouge" /></div>
+          {j.depenses.length === 0 && j.dernierJourDepenses && (
+            <button className="btn btn-contour pleine" onClick={reprendre}><CopyPlus size={22} />Comme {nomJour(j.dernierJourDepenses)} {dateCourte(j.dernierJourDepenses).slice(0, 5)}</button>
+          )}
+          {j.depenses.length > 0 && (
+            <div className="liste-cle panier-liste">
+              {j.depenses.map(d => {
+                const c = categories.find(x => x.id === d.categorieId)
+                return (
+                  <div key={d.categorieId} className="cliquable" onClick={() => c && ouvrir(c)}>
+                    <ImageAchat nom={c?.icone} taille={28} />{c?.nom ?? 'Autre'}
+                    <span className="valeur t-rouge">{fcfa(d.montant)}</span>
+                  </div>
+                )
+              })}
             </div>
-            <input className="champ" placeholder="Note (facultatif), ex. 2 kg" value={note} onChange={e => setNote(e.target.value)} />
-            <Pave valeur={montant} onChange={setMontant} couleur="rouge" texteValider="Valider" onValider={() => enregistrer(Number(montant))} />
-            <div className="boutons-modale">
-              <button className="btn btn-contour" onClick={() => setChoix(null)}>Annuler</button>
-              {parCat.has(choix.id) && <button className="btn btn-contour t-rouge" onClick={() => enregistrer(0)}><Trash2 size={20} />Enlever</button>}
-            </div>
-          </div>
-        ) : (
-          <div className="carte panier">
-            <div className="carte-entete"><div className="pastille-icone p-rouge"><ShoppingBasket size={26} /></div><h3>Achats du jour</h3></div>
-            {j.depenses.length === 0 ? (
-              <div className="pile">
-                <p className="petit">Touchez un achat à gauche, puis tapez son prix.</p>
-                {j.dernierJourDepenses && (
-                  <button className="btn btn-contour pleine" onClick={reprendre}><CopyPlus size={22} />Reprendre les achats du {dateCourte(j.dernierJourDepenses)}</button>
-                )}
-              </div>
-            ) : (
-              <div className="liste-cle panier-liste">
-                {j.depenses.map(d => {
-                  const c = categories.find(x => x.id === d.categorieId)
-                  return (
-                    <div key={d.categorieId} className="cliquable" onClick={() => c && ouvrir(c)}>
-                      <Icone nom={c?.icone} size={22} className="t-rouge" />{c?.nom ?? 'Autre'}
-                      <span className="valeur t-rouge">{fcfa(d.montant)}</span>
-                    </div>
-                  )
-                })}
-              </div>
-            )}
-            <div className="panier-total"><span>Total des achats</span><Gros v={total} className="t-rouge" /></div>
-            <button className="btn btn-sombre btn-l pleine" onClick={() => app.aller('journee', 3)}>Voir le résultat<ArrowRight size={24} /></button>
-          </div>
-        )}
+          )}
+          <button className="btn btn-vert btn-xl" onClick={() => aller(passe ? 4 : 3)}>
+            {j.depenses.length ? "C'est tout, continuer" : "Je n'ai rien acheté"}<ArrowRight size={26} />
+          </button>
+        </div>
       </aside>
+
+      {choix && (
+        <Modale titre={`${choix.nom} : combien ?`} entete={<ImageAchat nom={choix.icone} taille={48} />} onFermer={() => setChoix(null)}
+          actions={parCat.has(choix.id) && <button className="btn btn-contour btn-s t-rouge" onClick={() => enregistrer(0)}><Trash2 size={20} />Enlever</button>}>
+          <Pave valeur={montant} onChange={setMontant} couleur="rouge" texteValider="C'est bon" onValider={() => enregistrer(Number(montant))} />
+        </Modale>
+      )}
     </div>
   )
 }
 
-// ---------------------------------------------------------------- Étape 3
+// ---------------------------------------------------------------- Boîte
 
-function EtapeResultat({ j, categories }: { j: JourneeT; categories: Categorie[] }) {
+function EtapeBoite({ j, url, onMaj, aller }: PropsEtape) {
   const app = useApp()
-  const b = j.bilan
-  const [detailAchats, setDetailAchats] = useState(false)
-  const [enveloppes, setEnveloppes] = useState<Enveloppe[]>([])
-  useEffect(() => { api.get<Enveloppe[]>('/enveloppes').then(setEnveloppes).catch(() => {}) }, [])
+  const c = j.bilan.caisse
+  const [montant, setMontant] = useState(c.compte ? String(c.compte) : '')
+
+  const valider = async () => {
+    const m = Number(montant)
+    if (!await app.montantOk(m)) return
+    try {
+      onMaj(await api.put<JourneeT>(url('/comptage'), { montant: m }))
+      app.enregistre(`C'est enregistré · ${fcfa(m)} dans la boîte`)
+      aller(4)
+    } catch (e) { app.erreur(e) }
+  }
+
+  return (
+    <div className="saisie">
+      <div className="saisie-gauche">
+        <div className="carte carte-consigne">
+          <div className="pastille-icone grande"><Vault size={36} /></div>
+          <div>
+            <p className="question-saisie">Combien d'argent y a-t-il dans la boîte ?</p>
+            <p className="petit">Comptez tout : l'argent du jour, le reste d'hier et les enveloppes.</p>
+          </div>
+        </div>
+        <div className="bandeau b-bleu"><Scale size={24} /><span>Le logiciel vous dira si le compte est juste.</span></div>
+        <button className="btn btn-contour btn-l" onClick={() => aller(4)}>Je ne compte pas ce soir<ArrowRight size={22} /></button>
+      </div>
+      <Pave valeur={montant} onChange={setMontant} onValider={valider} couleur="sombre" texteValider="C'est bon, voir le résultat" rapides={[1000, 5000, 10000]} />
+    </div>
+  )
+}
+
+// ---------------------------------------------------------------- Résultat
+
+/** La journée en une phrase et une couleur. */
+function lireVerdict(b: BilanJour) {
+  if (b.gagne < 0) return { couleur: 'rouge', icone: TrendingDown, phrase: 'le resto a perdu', montant: -b.gagne }
+  if (b.manqueCharges > 0) return { couleur: 'orange', icone: TriangleAlert, phrase: 'il a manqué pour les charges', montant: b.manqueCharges }
+  if (b.gagne === 0) return { couleur: 'orange', icone: TriangleAlert, phrase: "le resto n'a rien gagné", montant: 0 }
+  return { couleur: 'vert', icone: TrendingUp, phrase: 'le resto a gagné', montant: b.gagne }
+}
+
+export function Verdict({ b, quand }: { b: BilanJour; quand: string }) {
+  const v = lireVerdict(b)
+  return (
+    <div className={`verdict verdict-${v.couleur}`}>
+      <div className="action-icone"><v.icone size={48} /></div>
+      <div><span className="verdict-sous">{quand}, {v.phrase}</span><Gros v={v.montant} className="verdict-montant" /></div>
+    </div>
+  )
+}
+
+function EtapeResultat({ j, passe, aller, categories, onFin }: PropsEtape & { categories: Categorie[]; onFin: () => void }) {
+  const app = useApp()
+  const [detail, setDetail] = useState(false)
+  const b = j.bilan, c = b.caisse
+  const quand = passe ? `Le ${dateCourte(j.date).slice(0, 5)}` : "Aujourd'hui"
 
   if (j.totalVentes == null) {
     return (
       <div className="carte vide">
         <Banknote size={56} />
-        <p className="question">Notez d'abord le total des ventes de la journée.</p>
-        <button className="btn btn-vert btn-l" onClick={() => app.aller('journee', 1)}><Banknote size={24} />Noter mes ventes</button>
+        <p className="question">Notez d'abord l'argent reçu.</p>
+        <button className="btn btn-vert btn-l" onClick={() => aller(1)}><Banknote size={24} />Noter mes ventes</button>
       </div>
     )
   }
 
-  const gagne = b.gagne >= 0
-  const ecart = b.ventes - b.seuil
-  const nomCat = (id: number) => categories.find(c => c.id === id)
+  const v = lireVerdict(b)
+  const aDire = [
+    `${quand}, ${v.phrase}${v.montant ? ` ${fcfa(v.montant)}` : ''}.`,
+    !passe && b.misDeCote > 0 && `Mettez ${fcfa(b.misDeCote)} de côté.`,
+    !passe && (c.ecart ? (c.ecart < 0 ? `Il manque ${fcfa(-c.ecart)} dans la boîte.` : `Il y a ${fcfa(c.ecart)} de plus dans la boîte.`) : `Il doit y avoir ${fcfa(c.reelle)} dans la boîte.`),
+  ].filter(Boolean).join(' ')
 
   return (
     <div className="pile">
-      <div className={`verdict ${gagne ? 'verdict-vert' : 'verdict-rouge'}`}>
-        <div className="action-icone">{gagne ? <TrendingUp size={48} /> : <TrendingDown size={48} />}</div>
-        <div>
-          <span className="verdict-sous">{gagne ? "Aujourd'hui, le resto a gagné" : "Aujourd'hui, le resto a perdu"}</span>
-          <Gros v={Math.abs(b.gagne)} className="verdict-montant" />
-          <span className="verdict-sous">après les achats et la part des charges (loyer, salaires, épargne).</span>
-        </div>
-      </div>
+      <Verdict b={b} quand={quand} />
 
-      <div className="deux-colonnes">
-        <div className="carte">
-          <div className="carte-entete"><h3>Le calcul</h3></div>
-          <div className="calcul">
-            <div className="calcul-ligne"><Banknote size={24} className="t-vert" /><span>Ventes encaissées</span><b className="t-vert">+ {fcfa(b.ventes)}</b></div>
-            <button className="calcul-ligne cliquable" onClick={() => setDetailAchats(!detailAchats)}>
-              <ShoppingBasket size={24} className="t-rouge" /><span>Achats du jour {detailAchats ? <ChevronUp size={18} /> : <ChevronDown size={18} />}</span>
-              <b className="t-rouge">− {fcfa(b.depenses)}</b>
-            </button>
-            {detailAchats && j.depenses.map(d => (
-              <div key={d.categorieId} className="calcul-detail"><span>{nomCat(d.categorieId)?.nom ?? 'Autre'}</span><span>{fcfa(d.montant)}</span></div>
-            ))}
-            <div className="calcul-ligne"><PiggyBank size={24} className="t-bleu" /><span>Mis de côté pour les charges</span><b className="t-bleu">− {fcfa(b.misDeCote)}</b></div>
-            {b.detailMises.map(m => <div key={m.charge} className="calcul-detail"><span>{m.charge}</span><span>{fcfa(m.montant)}</span></div>)}
-            <div className={`calcul-total ${gagne ? '' : 'perte'}`}><span>Argent gagné aujourd'hui</span><b>{fcfa(b.gagne)}</b></div>
-          </div>
-        </div>
-
-        <div className="pile">
-          <div className="carte">
-            <div className="carte-entete"><div className="pastille-icone p-bleu"><Target size={26} /></div><h3>Le minimum à vendre</h3></div>
-            <p>Pour couvrir les achats et les charges d'aujourd'hui, il fallait vendre au moins :</p>
-            <Gros v={b.seuil} className="t-bleu" />
-            <p className={`objectif ${ecart >= 0 ? 'b-vert' : 'b-rouge'}`}>
-              {ecart >= 0 ? <><CircleCheck size={22} />Objectif atteint : {fcfa(ecart)} de plus.</> : <><TrendingDown size={22} />Il a manqué {fcfa(-ecart)} de ventes.</>}
+      {!passe && (
+        <div className="carte a-faire">
+          <div><PiggyBank size={32} className="t-bleu" /><span>Ce soir, mettez de côté</span><Gros v={b.misDeCote} className="t-bleu" /></div>
+          <div><Vault size={32} /><span>{c.compte != null ? 'Dans la boîte, vous avez compté' : 'Dans la boîte, il doit y avoir en tout'}</span><Gros v={c.reelle} /></div>
+          {c.ecart != null && (
+            <p className={`objectif ${c.ecart === 0 ? 'b-vert' : c.ecart < 0 ? 'b-rouge' : 'b-orange'}`}>
+              {c.ecart === 0 ? <><CircleCheck size={24} />Le compte est juste.</>
+                : c.ecart < 0 ? <><TriangleAlert size={24} />Il manque {fcfa(-c.ecart)}. Avez-vous oublié de noter un achat ou l'argent de la maison ?</>
+                : <><TriangleAlert size={24} />Il y a {fcfa(c.ecart)} de plus. Avez-vous oublié de noter une vente ?</>}
             </p>
-          </div>
-          <div className="carte">
-            <div className="carte-entete"><div className="pastille-icone"><Vault size={26} /></div><h3>Ce soir, à faire</h3></div>
-            <div className="liste-cle">
-              <div><PiggyBank size={22} className="t-bleu" />Mettre de côté (enveloppes)<span className="valeur t-bleu">{fcfa(b.misDeCote)}</span></div>
-              <div><Vault size={22} />Argent qui doit être dans la boîte<span className="valeur">{fcfa(b.caisse.attendue)}</span></div>
-              {b.retraits > 0 && <div><House size={22} className="t-doux" />Retiré pour la maison<span className="valeur">{fcfa(b.retraits)}</span></div>}
-            </div>
-          </div>
+          )}
         </div>
-      </div>
+      )}
 
       <div className="rangee">
-        <button className="btn btn-contour btn-l" onClick={() => app.aller('journee', 2)}>Corriger les achats</button>
-        <button className="btn btn-contour btn-l" onClick={() => window.print()}><Printer size={24} />Imprimer le rapport du jour</button>
-        <button className="btn btn-vert btn-l pousse" onClick={() => { app.rafraichir(); app.aller('accueil') }}><Check size={24} />Terminer</button>
+        <button className="btn btn-contour btn-l" onClick={() => setDetail(!detail)}>{detail ? <ChevronUp size={24} /> : <ChevronDown size={24} />}{detail ? 'Cacher le détail' : 'Voir le détail'}</button>
+        <Ecouter texte={aDire} />
+        <button className="btn btn-vert btn-l pousse" onClick={() => { app.rafraichir(); onFin() }}><Check size={26} />Terminer</button>
       </div>
 
-      {createPortal(<div className="zone-impression"><RapportJour b={b} nomResto={app.etat?.nomResto ?? ''} enveloppes={enveloppes} /></div>, document.body)}
+      {detail && (
+        <div className="carte">
+          <div className="calcul">
+            <div className="calcul-ligne"><Banknote size={24} className="t-vert" /><span>Argent reçu</span><b className="t-vert">+ {fcfa(b.ventes)}</b></div>
+            <div className="calcul-ligne"><ShoppingBasket size={24} className="t-rouge" /><span>Achats</span><b className="t-rouge">− {fcfa(b.depenses)}</b></div>
+            {j.depenses.map(d => (
+              <div key={d.categorieId} className="calcul-detail"><span>{categories.find(x => x.id === d.categorieId)?.nom ?? 'Autre'}</span><span>{fcfa(d.montant)}</span></div>
+            ))}
+            <div className="calcul-ligne"><PiggyBank size={24} className="t-bleu" /><span>Mis de côté</span><b className="t-bleu">− {fcfa(b.misDeCote)}</b></div>
+            {b.detailMises.map(m => <div key={m.charge} className="calcul-detail"><span>{m.charge}</span><span>{fcfa(m.montant)}</span></div>)}
+            {b.complement !== 0 && (
+              <div className="calcul-ligne"><PiggyBank size={24} className="t-bleu" /><span>{b.complement > 0 ? "Ajouté pour finir de payer une charge" : 'Reste après avoir payé une charge'}</span>
+                <b className="t-bleu">{b.complement > 0 ? '−' : '+'} {fcfa(Math.abs(b.complement))}</b></div>
+            )}
+            <div className={`calcul-total ${b.gagne >= 0 ? '' : 'perte'}`}><span>Argent gagné</span><b>{fcfa(b.gagne)}</b></div>
+          </div>
+          <p className="petit" style={{ marginTop: 12 }}>Pour couvrir les achats et les charges, il fallait vendre au moins <b>{fcfa(b.seuil)}</b>.</p>
+        </div>
+      )}
     </div>
   )
 }

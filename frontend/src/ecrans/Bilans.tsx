@@ -23,7 +23,8 @@ const ONGLETS: { o: Onglet; texte: string; icone: typeof CalendarDays }[] = [
   { o: 'jour', texte: 'Jour', icone: CalendarCheck }, { o: 'semaine', texte: 'Semaine', icone: CalendarRange }, { o: 'mois', texte: 'Mois', icone: CalendarDays },
 ]
 
-export default function Bilans() {
+/** « exports » : boutons imprimer, PDF et Excel, réservés à l'espace superviseur. */
+export default function Bilans({ exports = false }: { exports?: boolean }) {
   const app = useApp()
   const auj = app.etat?.aujourdhui ?? new Date().toISOString().slice(0, 10)
   const [onglet, setOnglet] = useState<Onglet>('jour')
@@ -60,12 +61,12 @@ export default function Bilans() {
     try {
       if (onglet === 'jour' && jour) {
         const b = jour.bilan
-        await exporterExcel(ref, ref, nom, [['Ventes encaissées', b.ventes], ['Dépenses', b.depenses], ['Mis de côté', b.misDeCote],
+        await exporterExcel(ref, ref, nom, [['Ventes encaissées', b.ventes], ['Dépenses', b.depenses], ['Mis de côté et payé pour les charges', b.misDeCote + b.complement],
           ['Argent gagné', b.gagne], ['Caisse attendue', b.caisse.attendue]])
       } else if (periode) {
         await exporterExcel(periode.debut, periode.fin, nom, [
           ['Ventes encaissées', periode.ventes], ['Dépenses', periode.depenses],
-          [onglet === 'mois' ? 'Charges fixes du mois' : 'Mis de côté', periode.chargesFixes], ['Bénéfice', periode.benefice],
+          ['Mis de côté et payé pour les charges', periode.chargesFixes], ['Bénéfice', periode.benefice],
           ...periode.depensesParCategorie.map(c => ['Dépenses — ' + c.categorie, c.montant] as [string, number]),
           ['Crédits clients en cours', periode.creditsEnCours], ['Retraits pour la maison', periode.retraits],
           ['Caisse attendue', periode.caisse.attendue]])
@@ -76,9 +77,9 @@ export default function Bilans() {
 
   return (
     <div>
-      <EntetePage onRetour={() => app.aller('accueil')} icone={<div className="pastille-icone grande"><ChartColumn size={36} /></div>}
-        titre="Bilans"
-        actions={<>
+      <EntetePage onRetour={exports ? undefined : () => app.aller('accueil')} icone={<div className="pastille-icone grande"><ChartColumn size={36} /></div>}
+        titre={exports ? 'Rapports' : 'Mes bilans'}
+        actions={exports && <>
           <button className="btn btn-contour" disabled={!pret} onClick={() => window.print()}><Printer size={22} />Imprimer</button>
           <button className="btn btn-contour" disabled={!pret} onClick={() => setAidePdf(true)}><FileDown size={22} />PDF</button>
           <button className="btn btn-contour" disabled={!pret} onClick={excel}><FileSpreadsheet size={22} />Excel</button>
@@ -97,7 +98,7 @@ export default function Bilans() {
 
       {onglet === 'jour' && jour && (
         <div className="pile">
-          <QuatreChiffres ventes={jour.bilan.ventes} depenses={jour.bilan.depenses} misDeCote={jour.bilan.misDeCote} gagne={jour.bilan.gagne}
+          <QuatreChiffres ventes={jour.bilan.ventes} depenses={jour.bilan.depenses} misDeCote={jour.bilan.misDeCote + jour.bilan.complement} gagne={jour.bilan.gagne}
             titreGagne={ref === auj ? "Argent gagné aujourd'hui" : 'Argent gagné ce jour'} />
           <Phrase gagne={jour.bilan.gagne} quand={ref === auj ? "Aujourd'hui" : `Le ${dateCourte(ref)}`} />
           <div className="deux-colonnes">
@@ -105,17 +106,16 @@ export default function Bilans() {
               <Caisse b={jour.bilan} />
               {jour.bilan.detailMises.length > 0 && (
                 <div className="carte">
-                  <div className="carte-entete"><div className="pastille-icone p-bleu"><PiggyBank size={26} /></div><h3>À mettre de côté {ref === auj ? "aujourd'hui" : 'ce jour-là'}</h3></div>
+                  <div className="carte-entete"><div className="pastille-icone p-bleu"><PiggyBank size={26} /></div><h3>Mis de côté {ref === auj ? "aujourd'hui" : 'ce jour-là'}</h3></div>
                   <div className="liste-cle">
                     {jour.bilan.detailMises.map(m => <div key={m.charge}>{m.charge}<span className="valeur t-bleu">{fcfa(m.montant)}</span></div>)}
                   </div>
-                  <p className="petit" style={{ marginTop: 8 }}>Mettez physiquement cette somme dans la boîte ou l'enveloppe.</p>
                 </div>
               )}
             </div>
             <div className="carte">
               <div className="carte-entete"><h3>Ce qui a été noté</h3></div>
-              <Lignes jour={jour} date={ref} />
+              <Lignes jour={jour} date={ref} modifiable={ref >= ajouterJours(auj, -(app.etat?.joursLibres ?? 0))} />
             </div>
           </div>
         </div>
@@ -161,7 +161,7 @@ function VuePeriode({ p }: { p: BilanPeriode }) {
   return (
     <div className="pile">
       <QuatreChiffres ventes={p.ventes} depenses={p.depenses} misDeCote={p.chargesFixes} gagne={p.benefice}
-        titreBleu={mois ? 'Charges fixes du mois' : 'Mis de côté'} titreGagne={mois ? 'Argent gagné ce mois' : 'Argent gagné cette semaine'} />
+        titreGagne={mois ? 'Argent gagné ce mois' : 'Argent gagné cette semaine'} />
       <div className="rangee">
         <Phrase gagne={p.benefice} quand={mois ? 'Ce mois-ci' : 'Cette semaine'} />
         <div className="rangee pousse">
@@ -181,7 +181,7 @@ function VuePeriode({ p }: { p: BilanPeriode }) {
         <div className="carte">
           <div className="carte-entete"><div className="pastille-icone p-vert"><Trophy size={26} /></div><h3>Les jours</h3></div>
           <div className="liste-cle">
-            <div><Clock size={22} className="t-doux" />Moyenne par jour d'ouverture ({p.joursAvecVentes} j)<span className="valeur">{fcfa(p.moyenneParJour)}</span></div>
+            <div><Clock size={22} className="t-doux" />Moyenne par jour de vente ({p.joursAvecVentes} j)<span className="valeur">{fcfa(p.moyenneParJour)}</span></div>
             {p.meilleurJour && <div><TrendingUp size={22} className="t-vert" />Meilleur jour : {nomJour(p.meilleurJour.date)} {dateCourte(p.meilleurJour.date)}<span className="valeur t-vert">{fcfa(p.meilleurJour.ventes)}</span></div>}
             {p.jourFaible && <div><TrendingDown size={22} className="t-rouge" />Jour le plus faible : {nomJour(p.jourFaible.date)} {dateCourte(p.jourFaible.date)}<span className="valeur t-rouge">{fcfa(p.jourFaible.ventes)}</span></div>}
             <div><BookUser size={22} className="t-orange" />Crédits clients en cours<span className="valeur t-orange">{fcfa(p.creditsEnCours)}</span></div>
@@ -206,16 +206,16 @@ function VuePeriode({ p }: { p: BilanPeriode }) {
           </div>
           {p.charges && p.charges.lignes.length > 0 && (
             <>
-              <h3 style={{ margin: '18px 0 6px' }} className="t-bleu">Charges fixes du mois</h3>
+              <h3 style={{ margin: '18px 0 6px' }} className="t-bleu">À payer ce mois</h3>
               <div className="liste-cle">
                 {p.charges.lignes.map(l => (
-                  <div key={l.charge}>
+                  <div key={l.charge + l.echeance}>
                     <Icone nom={l.icone} defaut="epingle" size={22} className="t-bleu" />
                     <span>{l.charge} <span className="petit">· le {dateCourte(l.echeance)}</span></span>
                     {l.paye == null
-                      ? <span className="etiquette-statut e-info">{fcfa(l.reuni)} réunis</span>
+                      ? <span className="etiquette-statut e-info">{fcfa(l.reuni)} mis de côté</span>
                       : <span className="etiquette-statut e-ok"><CircleCheck size={15} />Payé</span>}
-                    <span className="valeur t-bleu">{fcfa(l.du)}</span>
+                    <span className="valeur t-bleu">{fcfa(l.paye ?? l.prevu)}</span>
                   </div>
                 ))}
               </div>

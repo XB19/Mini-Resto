@@ -242,8 +242,8 @@ button.bandeau { cursor: pointer; text-align: left; font-family: inherit; width:
 .liste-cle svg { flex: none; }
 
 /* ---------- Toast, modales ---------- */
-.toast { position: fixed; top: 22px; left: calc(50% + 124px); transform: translateX(-50%); display: flex; align-items: center; gap: 14px; padding: 14px 16px 14px 20px; border-radius: 18px; background: var(--vert-fonce); color: #fff; font-size: 21px; font-weight: 700; box-shadow: var(--ombre-forte); z-index: 60; animation: arrive .2s ease-out; }
-.toast.erreur { background: var(--rouge-fonce); }
+.toast { position: fixed; top: 22px; left: calc(50% + 124px); transform: translateX(-50%); display: flex; align-items: center; gap: 14px; padding: 14px 16px 14px 20px; border-radius: 18px; background: var(--vert-fonce); color: #fff; font-size: 21px; font-weight: 700; box-shadow: var(--ombre-forte); z-index: 45; animation: arrive .2s ease-out; }
+.toast.erreur { background: var(--rouge-fonce); z-index: 60; }
 .toast .btn { min-height: 50px; background: #fff; color: var(--vert-fonce); }
 @keyframes arrive { from { opacity: 0; transform: translate(-50%, -12px); } }
 .voile { position: fixed; inset: 0; background: rgba(15, 23, 42, .5); backdrop-filter: blur(2px); display: grid; place-items: center; z-index: 50; padding: 16px; }
@@ -354,7 +354,7 @@ button.bandeau { cursor: pointer; text-align: left; font-family: inherit; width:
 .repartition .petit { margin-left: 6px; }
 
 @media (max-width: 1250px) {
-  .achats { grid-template-columns: 1fr 400px; }
+  .achats { grid-template-columns: 1fr 340px; }
   .trois-etapes { gap: 12px; }
 }
 
@@ -381,6 +381,37 @@ button.bandeau { cursor: pointer; text-align: left; font-family: inherit; width:
   .saisie, .deux-colonnes { grid-template-columns: 1fr; }
   .stats { grid-template-columns: 1fr 1fr; }
 }
+
+/* ---------- Écrans simplifiés de la gérante ---------- */
+.accueil-simple { max-width: 1100px; margin: 0 auto; gap: 20px; }
+.grand-bouton { display: flex; align-items: center; gap: 28px; width: 100%; min-height: 230px; padding: 28px 36px; border: none; border-radius: 28px; background: linear-gradient(135deg, #047857, #059669); color: #fff; font-family: inherit; text-align: left; cursor: pointer; box-shadow: var(--ombre-forte); }
+.grand-bouton:hover { background: var(--vert-fonce); }
+.grand-bouton > span:nth-child(2) { flex: 1; }
+.grand-bouton b { display: block; font-size: 38px; font-weight: 800; letter-spacing: -.02em; line-height: 1.15; }
+.grand-bouton small { display: block; margin-top: 10px; font-size: 20px; }
+.grand-bouton-icone { width: 116px; height: 116px; border-radius: 32px; background: rgba(255, 255, 255, .18); display: grid; place-items: center; flex: none; }
+.objectif-simple { display: flex; align-items: center; justify-content: center; gap: 12px; font-size: 20px; color: var(--encre); text-align: center; }
+.objectif-simple svg { flex: none; }
+.deux-boutons { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
+.deux-boutons .btn { font-size: 20px; white-space: normal; }
+.lien-bandeau { margin-left: auto; display: inline-flex; align-items: center; font-weight: 750; white-space: nowrap; }
+.point { width: 12px; height: 12px; border-radius: 50%; background: var(--orange); margin-left: auto; flex: none; }
+.verdict-orange { background: linear-gradient(135deg, #92400e, #b45309); }
+.achats-liste { display: flex; flex-direction: column; gap: 14px; }
+.achats { grid-template-columns: 1fr 380px; }
+.achats .panier-total { border-top: none; padding-top: 0; }
+.grille-achats { grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); }
+.achat { align-items: center; justify-content: center; text-align: center; min-height: 148px; padding: 12px 8px; }
+.achat-prix { margin-top: 0; }
+.achat-plus { color: var(--doux); border-style: dashed; background: none; box-shadow: none; }
+.image-achat { object-fit: contain; flex: none; }
+.libre { display: flex; flex-direction: column; gap: 6px; }
+.libre .chiffre-valeur { font-size: 48px; }
+.libre-trop { border-color: var(--rouge); }
+.a-faire { display: flex; flex-direction: column; }
+.a-faire > div { display: flex; align-items: center; gap: 16px; padding: 12px 0; font-size: 21px; font-weight: 600; color: var(--encre); }
+.a-faire > div + div { border-top: 1px solid var(--trait); }
+.a-faire > div > span:nth-child(2) { flex: 1; }
 
 /* ---------- Impression (rapports A4) ---------- */
 .zone-impression { display: none; }

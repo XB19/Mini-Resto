@@ -20,7 +20,7 @@ export function Stat({ titre, valeur, couleur, icone }: { titre: string; valeur:
 }
 
 /** Les quatre chiffres, toujours dans le même ordre et les mêmes couleurs. */
-export function QuatreChiffres({ ventes, depenses, misDeCote, gagne, titreBleu = 'Mis de côté', titreGagne = "Argent gagné aujourd'hui", compact }: {
+export function QuatreChiffres({ ventes, depenses, misDeCote, gagne, titreBleu = 'Pour les charges', titreGagne = "Argent gagné aujourd'hui", compact }: {
   ventes: number; depenses: number; misDeCote: number; gagne: number; titreBleu?: string; titreGagne?: string; compact?: boolean
 }) {
   const t = compact ? 22 : 26
@@ -47,11 +47,14 @@ export function Caisse({ b }: { b: BilanJour }) {
     <div className="carte">
       <div className="carte-entete">
         <div className="pastille-icone"><Vault size={26} /></div>
-        <h3>Argent qui doit être dans la boîte du resto</h3>
+        <h3>{c.compte != null ? 'Argent dans la boîte' : 'Argent qui doit être dans la boîte'}</h3>
       </div>
-      <Gros v={c.attendue} className="caisse-total" />
-      <div className="caisse-ligne"><span className="t-bleu">Dont argent des enveloppes (à ne pas toucher)</span><b className="t-bleu">{fcfa(c.dansEnveloppes)}</b></div>
-      <div className="caisse-ligne"><span>Argent utilisable</span><b>{fcfa(c.utilisable)}</b></div>
+      <Gros v={c.reelle} className="caisse-total" />
+      {c.ecart != null && c.ecart !== 0 && (
+        <div className="caisse-ligne"><span>{c.ecart < 0 ? 'Il manquait au comptage' : 'En plus au comptage'}</span><b className={c.ecart < 0 ? 't-rouge' : 't-vert'}>{fcfa(Math.abs(c.ecart))}</b></div>
+      )}
+      <div className="caisse-ligne"><span className="t-bleu">Pour les charges (à ne pas toucher)</span><b className="t-bleu">{fcfa(c.dansEnveloppes)}</b></div>
+      <div className="caisse-ligne"><span>Argent libre</span><b>{fcfa(c.utilisable)}</b></div>
     </div>
   )
 }

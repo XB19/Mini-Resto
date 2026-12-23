@@ -1,0 +1,4 @@
+Images des achats. Pour une vraie photo : ajoutez par exemple riz.jpg ici, puis dans
+src/icones.tsx (IMAGES) remplacez `/images/riz.svg` par `/images/riz.jpg`.
+Dessins : Fluent Emoji, (c) Microsoft Corporation, licence MIT (https://github.com/microsoft/fluentui-emoji).
+Le dessin goutte.svg (huile) a été fait pour ce logiciel.

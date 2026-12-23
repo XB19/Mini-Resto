@@ -29,10 +29,12 @@ public class ApiController {
     private final EnveloppeService enveloppes;
     private final BilanService bilans;
     private final JournalService journal;
+    private final CaisseService caisse;
 
     public ApiController(VenteRepo ventes, DepenseRepo depenses, RetraitMaisonRepo retraits, PaiementChargeRepo paiements,
                          ClientCreditRepo clients, PlatRepo plats, CategorieRepo categories, ChargeFixeRepo charges,
-                         ParamService params, EnveloppeService enveloppes, BilanService bilans, JournalService journal) {
+                         ParamService params, EnveloppeService enveloppes, BilanService bilans, JournalService journal,
+                         CaisseService caisse) {
         this.ventes = ventes;
         this.depenses = depenses;
         this.retraits = retraits;
@@ -45,6 +47,7 @@ public class ApiController {
         this.enveloppes = enveloppes;
         this.bilans = bilans;
         this.journal = journal;
+        this.caisse = caisse;
     }
 
     // ---------- Général ----------
@@ -53,7 +56,6 @@ public class ApiController {
     public Map<String, Object> etat() {
         Map<String, Object> m = new LinkedHashMap<>();
         m.put("nomResto", params.get(ParamService.NOM_RESTO));
-        m.put("modeVente", params.get(ParamService.MODE_VENTE));
         m.put("plafond", params.getLong(ParamService.PLAFOND));
         m.put("aujourdhui", Temps.aujourdhui());
         String cle = params.get(ParamService.DERNIERE_SAUVEGARDE_CLE);
@@ -64,11 +66,23 @@ public class ApiController {
         }
         m.put("joursDepuisSauvegardeCle", jours);
         m.put("rappelSauvegarde", jours == null || jours >= 7);
+        m.put("joursLibres", ParamService.JOURS_LIBRES);
+        m.put("joursOublies", joursOublies());
         return m;
     }
 
-    @GetMapping("/plats")
-    public List<Plat> plats() { return plats.findAllByOrderByOrdreAscIdAsc().stream().filter(p -> p.actif).toList(); }
+    /** Jours d'ouverture récents sans total des ventes, que la gérante peut encore noter elle-même. */
+    private List<LocalDate> joursOublies() {
+        List<LocalDate> l = new ArrayList<>();
+        LocalDate premiere = ventes.premiereDate();
+        if (premiere == null) return l;
+        LocalDate auj = Temps.aujourdhui();
+        for (int i = ParamService.JOURS_LIBRES; i >= 1; i--) {
+            LocalDate d = auj.minusDays(i);
+            if (d.isAfter(premiere) && params.estOuvert(d) && ventes.totalDuJour(d).isEmpty()) l.add(d);
+        }
+        return l;
+    }
 
     @GetMapping("/categories")
     public List<Categorie> categories() { return categories.findAllByOrderByOrdreAscIdAsc().stream().filter(c -> c.actif).toList(); }
@@ -76,12 +90,18 @@ public class ApiController {
     @GetMapping("/charges")
     public List<ChargeFixe> charges() { return charges.findByActifTrueOrderByIdAsc(); }
 
-    /** Accès aux jours passés : réservé au superviseur. */
+    /** Aujourd'hui et les 2 jours d'avant : la gérante. Plus ancien : le superviseur. */
     private String verifierDroit(LocalDate date, LocalDate autreDate, String pin) {
-        LocalDate auj = Temps.aujourdhui();
-        if (auj.equals(date) || auj.equals(autreDate)) return params.pinValide(pin) ? "superviseur" : "gérante";
+        if (params.jourLibre(date) || params.jourLibre(autreDate)) return params.pinValide(pin) ? "superviseur" : "gérante";
         params.exigerPin(pin);
         return "superviseur";
+    }
+
+    /** Corrige une ligne, puis remet d'accord la boîte comptée et les enveloppes de ce jour. */
+    private void noter(LocalDate jour, Runnable correction) {
+        if (jour == null) { correction.run(); return; } // crédit pas encore payé : la boîte n'a pas bougé
+        caisse.corriger(jour, correction);
+        enveloppes.recalculer(jour);
     }
 
     // ---------- Écran du jour ----------
@@ -113,6 +133,7 @@ public class ApiController {
         m.put("dateEncaissement", v.dateEncaissement);
         m.put("clientId", v.clientCreditId);
         m.put("client", v.clientCreditId == null ? null : clients.findById(v.clientCreditId).map(c -> c.nom).orElse(null));
+        m.put("totalJour", v.totalJour);
         return m;
     }
 
@@ -198,9 +219,13 @@ public class ApiController {
         Vente v = ventes.findById(id).filter(x -> !x.supprime).orElseThrow(Erreur::introuvable);
         String auteur = verifierDroit(v.date, v.dateEncaissement, pin);
         journal.tracer("correction", "vente", v.id, vue(v), auteur);
-        if (q.montant() != null) { Erreur.verifierMontant(q.montant()); v.montant = q.montant(); }
-        if (q.note() != null) v.note = vide(q.note());
-        return vue(ventes.save(v));
+        if (q.montant() != null) Erreur.verifierMontant(q.montant());
+        noter(v.dateEncaissement, () -> {
+            if (q.montant() != null) v.montant = q.montant();
+            if (q.note() != null) v.note = vide(q.note());
+            ventes.save(v);
+        });
+        return vue(v);
     }
 
     @DeleteMapping("/ventes/{id}")
@@ -209,8 +234,7 @@ public class ApiController {
         Vente v = ventes.findById(id).filter(x -> !x.supprime).orElseThrow(Erreur::introuvable);
         String auteur = verifierDroit(v.date, v.dateEncaissement, pin);
         journal.tracer("suppression", "vente", v.id, vue(v), auteur);
-        v.supprime = true;
-        ventes.save(v);
+        noter(v.dateEncaissement, () -> { v.supprime = true; ventes.save(v); });
     }
 
     // ---------- Dépenses (F2) ----------
@@ -237,10 +261,14 @@ public class ApiController {
         Depense dp = depenses.findById(id).filter(x -> !x.supprime).orElseThrow(Erreur::introuvable);
         String auteur = verifierDroit(dp.date, null, pin);
         journal.tracer("correction", "depense", dp.id, vue(dp), auteur);
-        if (q.montant() != null) { Erreur.verifierMontant(q.montant()); dp.montant = q.montant(); }
-        if (q.note() != null) dp.note = vide(q.note());
-        if (q.categorieId() != null) dp.categorieId = q.categorieId();
-        return vue(depenses.save(dp));
+        if (q.montant() != null) Erreur.verifierMontant(q.montant());
+        noter(dp.date, () -> {
+            if (q.montant() != null) dp.montant = q.montant();
+            if (q.note() != null) dp.note = vide(q.note());
+            if (q.categorieId() != null) dp.categorieId = q.categorieId();
+            depenses.save(dp);
+        });
+        return vue(dp);
     }
 
     @DeleteMapping("/depenses/{id}")
@@ -249,8 +277,7 @@ public class ApiController {
         Depense dp = depenses.findById(id).filter(x -> !x.supprime).orElseThrow(Erreur::introuvable);
         String auteur = verifierDroit(dp.date, null, pin);
         journal.tracer("suppression", "depense", dp.id, vue(dp), auteur);
-        dp.supprime = true;
-        depenses.save(dp);
+        noter(dp.date, () -> { dp.supprime = true; depenses.save(dp); });
     }
 
     // ---------- Retraits pour la maison (R4) ----------
@@ -276,8 +303,7 @@ public class ApiController {
         RetraitMaison r = retraits.findById(id).filter(x -> !x.supprime).orElseThrow(Erreur::introuvable);
         String auteur = verifierDroit(r.date, null, pin);
         journal.tracer("suppression", "retrait_maison", r.id, r, auteur);
-        r.supprime = true;
-        retraits.save(r);
+        noter(r.date, () -> { r.supprime = true; retraits.save(r); });
     }
 
     // ---------- Enveloppes (F3) ----------
@@ -286,16 +312,16 @@ public class ApiController {
     @Transactional
     public List<Map<String, Object>> enveloppes() {
         LocalDate d = Temps.aujourdhui();
-        enveloppes.assurerMisesDuJour(d);
+        enveloppes.recalculer(d);
         return enveloppes.etat(d);
     }
 
-    public record PaiementDemande(Long montant) {}
+    public record PaiementDemande(Long montant, LocalDate echeance) {}
 
     @PostMapping("/enveloppes/{chargeId}/payer")
     @Transactional
     public Map<String, Object> payer(@PathVariable Long chargeId, @RequestBody(required = false) PaiementDemande q) {
-        return vue(enveloppes.payer(chargeId, q == null ? null : q.montant()));
+        return vue(enveloppes.payer(chargeId, q == null ? null : q.montant(), q == null ? null : q.echeance()));
     }
 
     @DeleteMapping("/paiements/{id}")
@@ -304,8 +330,7 @@ public class ApiController {
         PaiementCharge p = paiements.findById(id).filter(x -> !x.supprime).orElseThrow(Erreur::introuvable);
         String auteur = verifierDroit(p.date, null, pin);
         journal.tracer("suppression", "paiement_charge", p.id, vue(p), auteur);
-        p.supprime = true;
-        paiements.save(p);
+        noter(p.date, () -> { p.supprime = true; paiements.save(p); });
     }
 
     // ---------- Crédits clients (F7) ----------

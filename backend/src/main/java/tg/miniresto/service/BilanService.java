@@ -24,10 +24,12 @@ public class BilanService {
     private final PlatRepo plats;
     private final ParamService params;
     private final EnveloppeService enveloppes;
+    private final CaisseService caisses;
+    private final ComptageRepo comptages;
 
     public BilanService(VenteRepo ventes, DepenseRepo depenses, MiseDeCoteRepo mises, PaiementChargeRepo paiements,
                         RetraitMaisonRepo retraits, ChargeFixeRepo charges, CategorieRepo categories, PlatRepo plats,
-                        ParamService params, EnveloppeService enveloppes) {
+                        ParamService params, EnveloppeService enveloppes, CaisseService caisses, ComptageRepo comptages) {
         this.ventes = ventes;
         this.depenses = depenses;
         this.mises = mises;
@@ -38,40 +40,46 @@ public class BilanService {
         this.plats = plats;
         this.params = params;
         this.enveloppes = enveloppes;
+        this.caisses = caisses;
+        this.comptages = comptages;
     }
 
     /** R4 — Caisse attendue à la fin du jour d. */
     public Map<String, Object> caisse(LocalDate d) {
-        long fond = params.getLong(ParamService.FOND_DEPART);
-        long v = ventes.totalEncaisseJusqua(d);
-        long dep = depenses.totalJusqua(d);
-        long ch = paiements.totalJusqua(d);
-        long ret = retraits.totalJusqua(d);
-        long attendue = fond + v - dep - ch - ret;
+        long reelle = caisses.reelle(d);
         long env = enveloppes.totalDansEnveloppes(d);
+        Comptage c = comptages.findByDate(d).orElse(null);
         Map<String, Object> m = new LinkedHashMap<>();
-        m.put("fondDepart", fond);
-        m.put("ventes", v);
-        m.put("depenses", dep);
-        m.put("chargesPayees", ch);
-        m.put("retraits", ret);
-        m.put("attendue", attendue);
+        m.put("attendue", caisses.attendue(d));
+        m.put("reelle", reelle);
         m.put("dansEnveloppes", env);
-        m.put("utilisable", attendue - env);
+        m.put("utilisable", reelle - env);
+        m.put("compte", c == null ? null : c.montant);
+        m.put("ecart", c == null ? null : c.ecart);
         return m;
     }
 
     /** R2 — Bilan du jour. */
     @Transactional
     public Map<String, Object> jour(LocalDate d) {
-        enveloppes.assurerMisesDuJour(d);
+        if (d.equals(Temps.aujourdhui())) enveloppes.recalculer(d);
         long v = ventes.totalEncaisse(d, d);
         long dep = depenses.total(d, d);
         long mis = mises.total(d, d);
+        long complement = enveloppes.complements(d, d);
         Map<Long, String> nomsCharges = charges.findAll().stream().collect(Collectors.toMap(c -> c.id, c -> c.nom));
         List<Map<String, Object>> detailMises = new ArrayList<>();
         for (MiseDeCote m : mises.findByDate(d)) {
             detailMises.add(Map.of("charge", nomsCharges.getOrDefault(m.chargeFixeId, "?"), "montant", m.montant));
+        }
+        // Aujourd'hui, l'objectif reste la part entière, même si les ventes n'ont pas suffi à la mettre de côté.
+        List<Map<String, Object>> detailPrevu = new ArrayList<>(detailMises);
+        long partPrevue = mis;
+        if (d.equals(Temps.aujourdhui())) {
+            Map<ChargeFixe, Long> parts = enveloppes.partsPrevues(d);
+            partPrevue = parts.values().stream().mapToLong(Long::longValue).sum();
+            detailPrevu.clear();
+            parts.forEach((c, part) -> detailPrevu.add(Map.of("charge", c.nom, "montant", part)));
         }
         long creditsDuJour = ventes.duJour(d).stream()
                 .filter(x -> Vente.CREDIT.equals(x.statut) && d.equals(x.date)).mapToLong(x -> x.montant).sum();
@@ -81,9 +89,13 @@ public class BilanService {
         r.put("ventes", v);
         r.put("depenses", dep);
         r.put("misDeCote", mis);
-        r.put("gagne", v - dep - mis);
+        r.put("complement", complement);
+        r.put("partPrevue", partPrevue);
+        r.put("detailPrevu", detailPrevu);
+        r.put("manqueCharges", Math.max(0, partPrevue - mis));
+        r.put("gagne", v - dep - mis - complement);
         // Minimum à vendre pour couvrir les achats du jour et la part des charges fixes.
-        r.put("seuil", dep + mis);
+        r.put("seuil", dep + partPrevue);
         r.put("detailMises", detailMises);
         r.put("ventesACredit", creditsDuJour);
         r.put("retraits", retraits.total(d, d));
@@ -138,10 +150,9 @@ public class BilanService {
         };
     }
 
-    /** R3 — Charges fixes réellement dues pour le mois, avec manques et écarts de facture. */
+    /** R3 — Détail des charges à payer dans le mois, avec manques et écarts de facture. */
     private Map<String, Object> chargesDuMois(YearMonth ym) {
         LocalDate auj = Temps.aujourdhui();
-        long total = 0;
         List<Map<String, Object>> lignes = new ArrayList<>();
         List<String> messages = new ArrayList<>();
         for (ChargeFixe c : charges.findAllByOrderByIdAsc()) {
@@ -150,14 +161,12 @@ public class BilanService {
                 long mis = mises.totalChargeEntre(c.id, ym.atDay(1), ym.atEndOfMonth());
                 if (!c.actif && mis == 0) continue;
                 long prevu = c.montantMensuel * params.joursOuvertsEntre(ym.atDay(1), ym.atEndOfMonth());
-                total += mis;
                 Map<String, Object> l = new LinkedHashMap<>();
                 l.put("charge", c.nom);
                 l.put("icone", c.icone);
                 l.put("echeance", ym.atEndOfMonth());
                 l.put("prevu", prevu);
                 l.put("paye", null);
-                l.put("du", mis);
                 l.put("reuni", mis);
                 l.put("frequence", "jour");
                 lignes.add(l);
@@ -168,16 +177,13 @@ public class BilanService {
             List<PaiementCharge> ps = paiements.pourEcheance(c.id, e);
             if (!c.actif && ps.isEmpty()) continue;
             long paye = ps.stream().mapToLong(p -> p.montantPaye).sum();
-            long du = ps.isEmpty() ? c.montantMensuel : paye;
             long reuni = mises.totalPourEcheance(c.id, e);
-            total += du;
             Map<String, Object> l = new LinkedHashMap<>();
             l.put("charge", c.nom);
             l.put("icone", c.icone);
             l.put("echeance", e);
             l.put("prevu", c.montantMensuel);
             l.put("paye", ps.isEmpty() ? null : paye);
-            l.put("du", du);
             l.put("reuni", reuni);
             lignes.add(l);
             if (!ps.isEmpty() && paye != c.montantMensuel) {
@@ -185,30 +191,32 @@ public class BilanService {
                 messages.add(c.nom + " : facture de " + Fcfa.f(paye) + " au lieu de " + Fcfa.f(c.montantMensuel)
                         + (diff > 0 ? " (" + Fcfa.f(diff) + " de plus)" : " (" + Fcfa.f(-diff) + " de moins)"));
             }
-            if (!e.isAfter(auj) && reuni < c.montantMensuel) {
+            if (ps.isEmpty() && !e.isAfter(auj) && reuni < c.montantMensuel) {
                 messages.add("Il manque " + Fcfa.f(c.montantMensuel - reuni) + " pour " + c.nom.toLowerCase(Locale.FRENCH)
-                        + " (échéance du " + Fcfa.date(e) + ")");
+                        + " (à payer le " + Fcfa.date(e) + ")");
             }
         }
         Map<String, Object> m = new LinkedHashMap<>();
-        m.put("total", total);
         m.put("lignes", lignes);
         m.put("messages", messages);
         return m;
     }
 
-    /** Résultat seul d'une période (pour les comparaisons). */
-    private long[] totaux(String type, LocalDate debut, LocalDate fin) {
+    /**
+     * Résultat seul d'une période (pour les comparaisons).
+     * Même calcul pour un jour, une semaine ou un mois : le mois est donc toujours la somme de ses jours.
+     */
+    private long[] totaux(LocalDate debut, LocalDate fin) {
         long v = ventes.totalEncaisse(debut, fin);
         long dep = depenses.total(debut, fin);
-        long ch = "mois".equals(type) ? (long) chargesDuMois(YearMonth.from(debut)).get("total") : mises.total(debut, fin);
+        long ch = mises.total(debut, fin) + enveloppes.complements(debut, fin);
         return new long[]{v, dep, ch, v - dep - ch};
     }
 
     /** F5 — Bilan d'une semaine ou d'un mois (ou d'un jour). */
     @Transactional
     public Map<String, Object> periode(String type, LocalDate ref) {
-        enveloppes.assurerMisesDuJour(Temps.aujourdhui());
+        enveloppes.recalculer(Temps.aujourdhui());
         LocalDate[] b = bornes(type, ref);
         LocalDate debut = b[0], fin = b[1];
         long v = ventes.totalEncaisse(debut, fin);
@@ -224,21 +232,17 @@ public class BilanService {
         r.put("depensesParCategorie", parCategorie(debut, fin));
         r.put("retraits", retraits.total(debut, fin));
 
-        long chargesFixes;
-        if ("mois".equals(type)) {
-            Map<String, Object> ch = chargesDuMois(YearMonth.from(debut));
-            chargesFixes = (long) ch.get("total");
-            r.put("charges", ch);
-        } else {
-            chargesFixes = mis; // semaine / jour : on retire ce qui a été mis de côté
-        }
+        if ("mois".equals(type)) r.put("charges", chargesDuMois(YearMonth.from(debut)));
+        long complement = enveloppes.complements(debut, fin);
+        long chargesFixes = mis + complement;
+        r.put("complement", complement);
         r.put("chargesFixes", chargesFixes);
         long benefice = v - dep - chargesFixes;
         r.put("benefice", benefice);
 
         // Comparaison avec la période précédente
         LocalDate[] bp = bornes(type, precedente(type, ref));
-        long[] prec = totaux(type, bp[0], bp[1]);
+        long[] prec = totaux(bp[0], bp[1]);
         Map<String, Object> comp = new LinkedHashMap<>();
         comp.put("ventesPrecedentes", prec[0]);
         comp.put("beneficePrecedent", prec[3]);
